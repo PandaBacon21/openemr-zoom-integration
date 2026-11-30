@@ -22,6 +22,83 @@
     var rail = null;
     var inFlight = null;
 
+    /*
+     * Remembered so the label can be re-applied when the tab list changes.
+     * Selecting a patient renders the rail before the chart tab necessarily
+     * exists — it only opens when the chart is actually entered — so a single
+     * rename at render time matched nothing.
+     */
+    var chartTabLabel = null;
+
+    /*
+     * Pages that own a patient panel of their own. The Schedule renders the
+     * snapshot panel beside its table, so showing the shell rail as well left
+     * two panels on screen — and because the rail follows the chart while the
+     * panel follows the selected row, they could show DIFFERENT patients.
+     */
+    var SUPPRESS_ON = [/patient_tracker\.php/];
+
+    /*
+     * The card's encounter actions ship as bare icons with only a title
+     * attribute, which reads as nothing in a demo. Keyed on the Knockout
+     * binding rather than the icon class: the binding is the element's actual
+     * purpose, whereas fa-history/fa-plus are reused elsewhere in the card.
+     */
+    var CARD_ACTION_LABELS = [
+        { binding: 'clickEncounterList', label: 'Visit History' },
+        { binding: 'clickNewEncounter', label: 'New Encounter' }
+    ];
+
+    /* src of whichever tab iframe is currently visible. */
+    function activeFrameSrc() {
+        var frames = document.querySelectorAll('#framesDisplay .frameDisplay');
+        for (var i = 0; i < frames.length; i++) {
+            if (window.getComputedStyle(frames[i]).display !== 'none') {
+                var frame = frames[i].querySelector('iframe');
+                return frame ? (frame.getAttribute('src') || '') : '';
+            }
+        }
+        return '';
+    }
+
+    /*
+     * Hides the rail without clearing it — the adopted patient card and its
+     * live Knockout bindings must survive, so this toggles visibility only.
+     */
+    function syncVisibility() {
+        if (!rail) {
+            return;
+        }
+
+        var src = activeFrameSrc();
+        var suppressed = SUPPRESS_ON.some(function (pattern) {
+            return pattern.test(src);
+        });
+
+        rail.classList.toggle('zhr-storyboard--suppressed', suppressed);
+
+        // The chart tab may have opened since the snapshot loaded.
+        if (chartTabLabel) {
+            renameChartTab(chartTabLabel);
+        }
+    }
+
+    function watchActiveTab() {
+        var frames = document.getElementById('framesDisplay');
+        if (!frames || !window.MutationObserver || frames.zhrWatched) {
+            return;
+        }
+        frames.zhrWatched = true;
+
+        var pending = null;
+        new MutationObserver(function () {
+            window.clearTimeout(pending);
+            pending = window.setTimeout(syncVisibility, 50);
+        }).observe(frames, { attributes: true, childList: true, subtree: true });
+
+        syncVisibility();
+    }
+
     function isShell() {
         return !!document.getElementById('mainFrames_div');
     }
@@ -51,12 +128,13 @@
         rail.setAttribute('aria-label', 'Patient storyboard');
 
         /*
-         * Two regions. The card region holds OpenEMR's own patient card,
-         * moved here from the top of the shell, and is NEVER cleared —
-         * emptying it would tear out live Knockout bindings and the
-         * encounter controls would stop working. The body region is ours to
-         * re-render freely.
+         * Three regions. The bar carries the close action and is built once.
+         * The card region holds OpenEMR's own patient card, moved here from
+         * the top of the shell, and is NEVER cleared — emptying it would tear
+         * out live Knockout bindings and the encounter controls would stop
+         * working. The body region is ours to re-render freely.
          */
+        rail.appendChild(closeBar());
         rail.appendChild(el('div', 'zhr-storyboard-card'));
         rail.appendChild(el('div', 'zhr-storyboard-body'));
 
@@ -81,9 +159,12 @@
     }
 
     /*
-     * The card's encounter actions are icon-only with a title attribute,
-     * which reads as nothing in a demo. Labels are appended rather than the
-     * markup rebuilt, so the Knockout click bindings survive.
+     * Labels are APPENDED to the existing buttons rather than the markup
+     * rebuilt, so the Knockout click bindings survive.
+     *
+     * Re-applied on every show(): the card's contents sit inside a
+     * "ko if: patient" block, so Knockout recreates these buttons — and drops
+     * our labels with them — each time the active patient changes.
      */
     function labelCardActions(target) {
         var card = target.querySelector('.zhr-storyboard-card');
@@ -91,13 +172,137 @@
             return;
         }
 
-        var newEncounter = card.querySelector('[data-bind*="clickNewEncounter"]');
-        if (newEncounter && !newEncounter.querySelector('.zhr-btn-label')) {
-            var label = document.createElement('span');
-            label.className = 'zhr-btn-label';
-            label.textContent = 'New Encounter';
-            newEncounter.appendChild(label);
+        CARD_ACTION_LABELS.forEach(function (action) {
+            var button = card.querySelector('[data-bind*="' + action.binding + '"]');
+            if (!button || button.querySelector('.zhr-btn-label')) {
+                return;
+            }
+            button.appendChild(el('span', 'zhr-btn-label', action.label));
+        });
+    }
+
+    /*
+     * Closes the chart, as the card's own "×" does.
+     *
+     * Delegates to that anchor instead of reimplementing the teardown so the
+     * two stay in step — the binding there drives tab closing, the session
+     * unset and the Patient Finder hand-off, and duplicating any of it would
+     * rot. The global is only a fallback for the card being absent; it is the
+     * same function the binding resolves to (clearPatient in
+     * tabs_view_model.js), and wrap() has already intercepted it, so either
+     * path also closes this rail.
+     */
+    function closeRecord() {
+        var action = rail && rail.querySelector('[data-bind*="clearPatient"]');
+        if (action) {
+            action.click();
+        } else if (typeof window.clearPatient === 'function') {
+            window.clearPatient();
         }
+    }
+
+    /*
+     * The close control, pulled out of the card and given a label.
+     *
+     * It lives in the rail itself rather than being moved out of the card,
+     * because Knockout rebuilds the card's contents on every patient change —
+     * a relocated anchor would be orphaned from its binding context and a
+     * fresh "×" would reappear in the name line anyway. css hides that
+     * original; this button drives it.
+     */
+    function closeBar() {
+        var bar = el('div', 'zhr-storyboard-bar');
+
+        var button = el('button', 'zhr-close-record');
+        button.type = 'button';
+        button.title = 'Close Patient Chart';
+
+        var icon = el('i', 'fa fa-times');
+        icon.setAttribute('aria-hidden', 'true');
+        button.appendChild(icon);
+        button.appendChild(el('span', null, 'Close Record'));
+        button.addEventListener('click', closeRecord);
+
+        bar.appendChild(button);
+        return bar;
+    }
+
+    /*
+     * Keeps the chart tab's title pinned to `label`.
+     *
+     * The subscription lives in its own function on purpose. Written inline
+     * in the loop with `var tab = tabs[i]`, the closure captured the loop
+     * VARIABLE rather than its value, so when the subscriber later fired it
+     * re-titled whichever tab the loop happened to end on — not the chart
+     * tab.
+     */
+    function pinTabTitle(tab, label) {
+        if (tab.title() !== label) {
+            tab.title(label);
+        }
+
+        /*
+         * Every chart page loads into this same tab, and the `location`
+         * binding in custom_bindings.js sets the tab title from each page as
+         * it loads — so navigating to History and back overwrote the label
+         * after we applied it. Subscribing re-asserts it.
+         *
+         * The equality check above stops recursion: re-setting the title
+         * fires the subscriber again, but the second pass finds the value
+         * already correct and does nothing.
+         */
+        if (tab.zhrTitleWatched) {
+            return;
+        }
+        tab.zhrTitleWatched = true;
+
+        tab.title.subscribe(function (value) {
+            if (chartTabLabel && value !== chartTabLabel) {
+                tab.title(chartTabLabel);
+            }
+        });
+    }
+
+    /*
+     * Renames the chart tab to "Chart: Lastname, F".
+     *
+     * Tab titles are Knockout observables, so this sets the model rather than
+     * touching the DOM — the binding then re-renders the tab itself.
+     *
+     * The tab is matched on its name and URL, not its current title: once
+     * renamed the title no longer reads "Dashboard", so matching on text
+     * would only work the first time.
+     */
+    function renameChartTab(label) {
+        var vm = window.app_view_model;
+        if (!vm || !vm.application_data || !vm.application_data.tabs) {
+            return;
+        }
+
+        var tabs = vm.application_data.tabs.tabsList();
+        tabs.forEach(function (tab) {
+            var name = typeof tab.name === 'function' ? (tab.name() || '') : '';
+            var url = typeof tab.url === 'function' ? (tab.url() || '') : '';
+
+            // "pat" is the chart tab's name (loadCurrentPatient in
+            // tabs_view_model.js); the URL is the more explicit signal.
+            if (name === 'pat' || /summary\/demographics\.php/.test(url)) {
+                pinTabTitle(tab, label);
+            }
+        });
+    }
+
+    function chartLabel(patient) {
+        if (!patient || !patient.lname) {
+            return null;
+        }
+        var initial = patient.fname ? patient.fname.charAt(0).toUpperCase() + '' : '';
+        return 'Chart: ' + patient.lname + (initial ? ', ' + initial : '');
+    }
+
+    function statusLabel(code) {
+        var statuses = window.ZHR_STATUSES || {};
+        return statuses[code] ? statuses[code].label : null;
     }
 
     function initials(name) {
@@ -130,6 +335,12 @@
     function render(data, target) {
         var p = data.patient || {};
 
+        // Remembered as well as applied: the chart tab may not exist yet.
+        chartTabLabel = chartLabel(p);
+        if (chartTabLabel) {
+            renameChartTab(chartTabLabel);
+        }
+
         /*
          * The adopted card already renders the patient name and picture, so
          * our own identity header is only used as a fallback when the card
@@ -148,11 +359,10 @@
                 p.pid ? 'PID ' + p.pid : ''));
             header.appendChild(identity);
             target.appendChild(header);
-        } else {
-            // Card supplies the name; add the details it does not show.
-            target.appendChild(el('div', 'zhr-storyboard-meta',
-                [p.sex, p.dob, p.pid ? 'PID ' + p.pid : ''].filter(Boolean).join(' · ')));
         }
+        // No separate meta line: the adopted card already shows name and DOB,
+        // and PID and sex are in the Patient block below, so a third copy was
+        // pure duplication.
 
         /*
          * Allergies lead, as in the spec — it is the one block a clinician
@@ -175,27 +385,113 @@
             target.appendChild(allergyBox);
         }
 
-        if (p.phone || p.address) {
-            var contact = block('Contact');
-            contact.appendChild(pairs([['Phone', p.phone], ['Address', p.address]]));
-            target.appendChild(contact);
+        var team = data.careTeam || {};
+
+        // PID / PCP / Facility / Coverage / Phone, as the mockup's rail shows.
+        var facts = block('Patient');
+        facts.appendChild(pairs([
+            ['PID', p.pid],
+            ['Sex', p.sex],
+            ['PCP', team.pcp],
+            ['Facility', team.facility],
+            ['Coverage', data.insurance ? data.insurance.plan : null],
+            ['Phone', p.phone]
+        ]));
+        target.appendChild(facts);
+
+        if (data.todaysVisit) {
+            var v = data.todaysVisit;
+            var today = block('Today');
+            today.appendChild(el('div', 'zhr-storyboard-today',
+                [v.time, v.type].filter(Boolean).join(' · ')));
+            today.appendChild(el('div', 'zhr-storyboard-meta', v.provider));
+
+            var actions = el('div', 'zhr-storyboard-actions');
+
+            var status = (window.ZHR_STATUSES || {})[v.status];
+            if (status) {
+                actions.appendChild(
+                    el('span', 'zhr-status zhr-status--' + status.key, status.label)
+                );
+            }
+
+            /*
+             * Same behaviour as the Schedule: the camera greens once the
+             * patient is in the Zoom waiting room. pc_website is the same
+             * meeting URL the Schedule launches.
+             */
+            if (v.meetingUrl) {
+                var launch = document.createElement('a');
+                launch.className = 'zhr-storyboard-launch';
+                launch.href = v.meetingUrl;
+                launch.target = '_blank';
+                launch.rel = 'noopener noreferrer';
+                launch.title = 'Start Zoom Meeting';
+                if (v.status === '@' || v.status === '~') {
+                    launch.classList.add('zhr-storyboard-launch--waiting');
+                }
+                var cam = el('i', 'fa fa-video');
+                cam.setAttribute('aria-hidden', 'true');
+                launch.appendChild(cam);
+                launch.appendChild(el('span', null, 'Join'));
+                actions.appendChild(launch);
+            }
+
+            today.appendChild(actions);
+            target.appendChild(today);
+        } else {
+            var noVisit = block('Today');
+            noVisit.appendChild(el('div', 'zhr-storyboard-none', 'No visit today'));
+            target.appendChild(noVisit);
         }
 
-        if (data.insurance) {
-            var coverage = block('Coverage');
-            coverage.appendChild(pairs([
-                ['Plan', data.insurance.plan],
-                ['Policy', data.insurance.policy]
-            ]));
-            target.appendChild(coverage);
+        if (team.members && team.members.length) {
+            var careTeam = block('Care Team');
+            var list = el('ul', 'zhr-storyboard-list');
+            team.members.forEach(function (member) {
+                list.appendChild(el('li', null, member.name + ' (' + member.role + ')'));
+            });
+            careTeam.appendChild(list);
+            target.appendChild(careTeam);
+        }
+
+        if (p.address) {
+            var contact = block('Contact');
+            contact.appendChild(pairs([['Address', p.address]]));
+            target.appendChild(contact);
         }
 
         if (data.visits && data.visits.length) {
             var visits = block('Recent Visits');
             var vlist = el('ul', 'zhr-storyboard-list');
             data.visits.slice(0, 3).forEach(function (visit) {
-                vlist.appendChild(el('li', null,
-                    [visit.date, visit.reason].filter(Boolean).join(' — ')));
+                var item = el('li');
+                var text = [visit.date, visit.reason].filter(Boolean).join(' — ');
+
+                /*
+                 * goToEncounter is the shell's own navigation — it loads the
+                 * encounter tab and activates it. The rail runs in the shell,
+                 * so it is available here; using it rather than a hand-built
+                 * URL keeps tab behaviour and session handling intact.
+                 */
+                if (visit.encounter && typeof window.goToEncounter === 'function') {
+                    var link = document.createElement('a');
+                    link.href = '#';
+                    link.textContent = text;
+                    link.title = 'Open encounter ' + visit.encounter;
+                    link.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        if (typeof window.top.restoreSession === 'function') {
+                            window.top.restoreSession();
+                        }
+                        window.goToEncounter(visit.encounter);
+                    });
+                    item.appendChild(link);
+                } else {
+                    item.textContent = text;
+                }
+
+                vlist.appendChild(item);
             });
             visits.appendChild(vlist);
             target.appendChild(visits);
@@ -211,6 +507,8 @@
         target.classList.add('zhr-storyboard--open');
         adoptPatientCard(target);
         labelCardActions(target);
+        watchActiveTab();
+        syncVisibility();
 
         var body = target.querySelector('.zhr-storyboard-body');
         body.textContent = '';
@@ -247,6 +545,8 @@
 
     function hide() {
         inFlight = null;
+        chartTabLabel = null;
+        renameChartTab('Dashboard');
         if (rail) {
             var body = rail.querySelector('.zhr-storyboard-body');
             if (body) {

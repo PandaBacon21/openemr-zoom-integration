@@ -2,7 +2,7 @@
   "id": "epic",
   "name": "Epic-style",
   "description": "Dark system bar, workspace tabs, left patient banner.",
-  "version": "0.9.0",
+  "version": "1.2.0",
   "css": [
     "css/vars.css",
     "css/base.css",
@@ -11,7 +11,9 @@
     "css/pages/flowboard.css",
     "css/pages/calendar.css",
     "css/pages/snapshot.css",
-    "css/pages/storyboard.css"
+    "css/pages/storyboard.css",
+    "css/pages/dashboard.css",
+    "css/pages/encounter.css"
   ],
   "js": [
     "js/shell.js",
@@ -19,6 +21,7 @@
     "js/flowboard.js",
     "js/snapshot_panel.js",
     "js/storyboard.js",
+    "js/dashboard.js",
     "js/calendar_blocks.js",
     "js/terminology.js"
   ],

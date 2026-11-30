@@ -43,7 +43,13 @@ html[data-zhr-skin="epic"] {
      * are already white, and --danger carries status meaning.
      */
     --primary: var(--zhr-primary);
-    --gray: var(--zhr-text-muted);
+    /*
+     * --gray is a MID grey in OpenEMR (#9ca3af) used for backgrounds as well
+     * as muted text — TabsWrapper paints inactive tabs with it. Mapping it to
+     * a text token (#4D5666) turned those backgrounds near-black, so it maps
+     * to the border tone instead, which is close to the original.
+     */
+    --gray: var(--zhr-border-strong);
     --gray300: var(--zhr-border);
     --dark: var(--zhr-text);
     --black: var(--zhr-text);

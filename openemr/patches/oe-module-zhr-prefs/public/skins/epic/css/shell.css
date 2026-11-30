@@ -211,3 +211,26 @@ html[data-zhr-skin="epic"] #mainBox #userdropdown {
 html[data-zhr-skin="epic"] #mainBox nav.navbar .menuSection > .menuEntries {
     top: 100%;
 }
+
+/*
+ * Nested submenus (Miscellaneous > Blank Forms > Demographics...).
+ *
+ * The theme ships
+ * ".menuSection>.menuEntries .menuEntries { top:-3px; left:161px }" — a pair
+ * of magic numbers tuned to the stock menu's "min-width:175px" and its own
+ * padding. Nothing holds those numbers true once the menu is restyled: any
+ * entry wider than 161px (Batch Communication Tool, Patient Education) makes
+ * the parent menu wider than the offset, so the flyout opened INSIDE it,
+ * covering the items above the one being hovered, and sat 3px high of the
+ * row it belongs to.
+ *
+ * Percentages are measured against the nested .menuSection, which is a block
+ * filling the parent menu's width — so left:100% pins the flyout to the
+ * parent's right edge at any width, and top:0 lines it up with its own row.
+ * Flush rather than offset also keeps the hover path continuous, the same
+ * reason the rule above uses top:100%.
+ */
+html[data-zhr-skin="epic"] #mainBox nav.navbar .menuSection > .menuEntries .menuEntries {
+    top: 0;
+    left: 100%;
+}

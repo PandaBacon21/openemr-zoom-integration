@@ -1,0 +1,60 @@
+/*
+ * Epic-style encounter view.
+ *
+ * The encounter is a composite: encounter_top.php is a three-iframe
+ * container with its own jQuery-UI-style tab strip, and forms.php renders
+ * the documentation inside it.
+ */
+
+/* ── Encounter tab strip ──────────────────────────────────────────────── */
+/*
+ * src/Tabs/TabsWrapper.php emits inline CSS:
+ *   .tabs-anchor { color: var(--white); background: var(--gray) }
+ *   a.active     { color: var(--white); background: var(--primary) }
+ *
+ * base.css's generic "a { color: var(--zhr-link) }" scores (0,2,1) against
+ * their (0,2,0), so it overrode that white and left dark blue text on a dark
+ * blue tab — unreadable. These rules restore the intended white.
+ *
+ * The backgrounds themselves come through the variable bridge: --gray and
+ * --primary are remapped in vars.css, so the tabs already pick up the skin
+ * palette.
+ */
+/*
+ * Given the same treatment as the workspace tabs so the two read alike:
+ * inactive is a light chip with dark text, active is white with the crimson
+ * top accent. Setting both colour and background explicitly means these tabs
+ * no longer depend on --gray or --primary resolving to anything in
+ * particular.
+ */
+html[data-zhr-skin="epic"] a.tabs-anchor,
+html[data-zhr-skin="epic"] a.tabs-anchor:hover,
+html[data-zhr-skin="epic"] a.tabs-anchor:focus {
+    background: var(--zhr-tab-inactive);
+    color: var(--zhr-text);
+    border: 1px solid var(--zhr-border-strong);
+    border-bottom: 0;
+    border-radius: var(--zhr-radius) var(--zhr-radius) 0 0;
+    padding: 4px 10px;
+}
+
+html[data-zhr-skin="epic"] a.tabs-anchor.active {
+    background: #FFFFFF;
+    color: var(--zhr-text);
+    border-top: 3px solid var(--zhr-menu);
+    font-weight: 600;
+}
+
+/* ── Forms list ───────────────────────────────────────────────────────── */
+html[data-zhr-skin="epic"] .encounter-summary-column {
+    padding: 0 6px;
+}
+
+/*
+ * The esign log is a dashed rule with centred text. Toning it down keeps the
+ * clinical content dominant.
+ */
+html[data-zhr-skin="epic"] .esign-signature-log-container {
+    color: var(--zhr-text-muted);
+    font-size: 11px;
+}

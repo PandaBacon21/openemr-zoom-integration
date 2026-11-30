@@ -61,6 +61,8 @@ class SnapshotService
 
         $snapshot = [
             'patient' => $this->demographics($patient),
+            'careTeam' => $this->careTeam($patient),
+            'todaysVisit' => $this->todaysVisit($pid),
             'insurance' => $this->insurance($pid),
             'visits' => $this->recentVisits($pid),
             'messages' => $this->messages($pid),
@@ -84,6 +86,11 @@ class SnapshotService
         return [
             'pid' => $patient['pid'] ?? null,
             'name' => trim(($patient['fname'] ?? '') . ' ' . ($patient['lname'] ?? '')),
+            // Parts as well as the joined name: the chart tab is labelled
+            // "Chart: Lastname, F", which cannot be derived reliably by
+            // splitting a display name.
+            'fname' => $patient['fname'] ?? null,
+            'lname' => $patient['lname'] ?? null,
             'dob' => $patient['DOB'] ?? null,
             'sex' => $patient['sex'] ?? null,
             'phone' => $patient['phone_home'] ?? ($patient['phone_cell'] ?? null),
@@ -93,6 +100,108 @@ class SnapshotService
                 $patient['state'] ?? '',
                 $patient['postal_code'] ?? '',
             ]))),
+        ];
+    }
+
+    /**
+     * Care team.
+     *
+     * patient_data.care_team_provider and care_team_facility exist but are
+     * NULL in this deployment — the real membership lives in care_teams /
+     * care_team_member, which is what the seed populates. PCP still comes
+     * from patient_data.providerID.
+     *
+     * No service covers these tables, so bound queries are used.
+     */
+    private function careTeam(array $patient): array
+    {
+        $pid = (int)($patient['pid'] ?? 0);
+
+        $team = [
+            'pcp' => $this->userName($patient['providerID'] ?? null),
+            'facility' => null,
+            'members' => [],
+        ];
+
+        $result = sqlStatement(
+            "SELECT m.role, m.facility_id, u.fname, u.lname
+               FROM care_teams t
+               JOIN care_team_member m ON m.care_team_id = t.id
+               JOIN users u ON u.id = m.user_id
+              WHERE t.pid = ?
+           ORDER BY m.role",
+            [$pid]
+        );
+
+        while ($row = sqlFetchArray($result)) {
+            $name = trim(($row['fname'] ?? '') . ' ' . ($row['lname'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+
+            $team['members'][] = [
+                'name' => $name,
+                // primary_care_provider -> Primary Care Provider
+                'role' => ucwords(str_replace('_', ' ', (string)$row['role'])),
+            ];
+
+            if ($team['facility'] === null && !empty($row['facility_id'])) {
+                $facility = sqlQuery("SELECT name FROM facility WHERE id = ?", [(int)$row['facility_id']]);
+                $team['facility'] = $facility['name'] ?? null;
+            }
+        }
+
+        return $team;
+    }
+
+    private function userName($userId): ?string
+    {
+        if (empty($userId) || !ctype_digit((string)$userId)) {
+            return null;
+        }
+
+        $row = sqlQuery("SELECT fname, lname FROM users WHERE id = ?", [(int)$userId]);
+        if (empty($row)) {
+            return null;
+        }
+
+        $name = trim(($row['fname'] ?? '') . ' ' . ($row['lname'] ?? ''));
+
+        return $name !== '' ? $name : null;
+    }
+
+    /**
+     * Today's appointment, if any.
+     *
+     * pc_website carries the Zoom meeting URL — the same field the Schedule's
+     * Start Zoom button uses — so the summary can offer the launch directly
+     * rather than sending the user back to the Schedule.
+     */
+    private function todaysVisit(int $pid): ?array
+    {
+        $row = sqlQuery(
+            "SELECT e.pc_startTime, e.pc_apptstatus, e.pc_website, e.pc_duration,
+                    c.pc_catname, u.fname AS provider_fname, u.lname AS provider_lname
+               FROM openemr_postcalendar_events e
+          LEFT JOIN openemr_postcalendar_categories c ON c.pc_catid = e.pc_catid
+          LEFT JOIN users u ON u.id = e.pc_aid
+              WHERE e.pc_pid = ? AND e.pc_eventDate = CURDATE()
+           ORDER BY e.pc_startTime ASC
+              LIMIT 1",
+            [$pid]
+        );
+
+        if (empty($row)) {
+            return null;
+        }
+
+        return [
+            'time' => $row['pc_startTime'],
+            'status' => $row['pc_apptstatus'],
+            'type' => $row['pc_catname'],
+            'provider' => trim(($row['provider_fname'] ?? '') . ' ' . ($row['provider_lname'] ?? '')),
+            'meetingUrl' => $row['pc_website'] ?: null,
+            'minutes' => !empty($row['pc_duration']) ? (int)round($row['pc_duration'] / 60) : null,
         ];
     }
 

@@ -29,6 +29,64 @@ html[data-zhr-skin="epic"] .zhr-storyboard:not(.zhr-storyboard--open) {
     display: none;
 }
 
+/* ── Close bar ────────────────────────────────────────────────────────── */
+/*
+ * Stock puts the chart's close control inline after the patient name as a
+ * small muted "×" — easy to miss, and nothing about it says it closes the
+ * record. js/storyboard.js adds a labelled button at the top of the rail
+ * that drives the same binding, and the original is hidden below.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+}
+
+/*
+ * Deliberately boxless.
+ *
+ * Given a border and a fill this sat directly above Visit History / Select
+ * Encounter / New Encounter and read as a fourth button in that group —
+ * while being neither aligned with them nor the same kind of action. Those
+ * three act on the chart; this one leaves it. Stripping the chrome puts it in
+ * a different visual class, so it stops competing with them.
+ */
+html[data-zhr-skin="epic"] .zhr-close-record {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    /* No horizontal padding: the label sits flush with the rail's right
+     * padding, lining up with the content below rather than floating. */
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--zhr-text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    line-height: 1.5;
+    cursor: pointer;
+}
+
+/* Destructive-action cue on hover only — a red resting state would compete
+ * with the allergy box directly beneath it. */
+html[data-zhr-skin="epic"] .zhr-close-record:hover,
+html[data-zhr-skin="epic"] .zhr-close-record:focus {
+    color: var(--zhr-menu);
+    text-decoration: underline;
+    outline: none;
+}
+
+/*
+ * The stock "×" next to the patient name. Hidden rather than removed: it is
+ * Knockout-rendered and recreated on every patient change, and it is still
+ * the element the Close Record button clicks.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard-card [data-bind*="clearPatient"] {
+    display: none;
+}
+
 /* ── Header ───────────────────────────────────────────────────────────── */
 html[data-zhr-skin="epic"] .zhr-storyboard-header {
     display: flex;
@@ -223,4 +281,44 @@ html[data-zhr-skin="epic"] .zhr-storyboard-card .patientCurrentEncounter {
 html[data-zhr-skin="epic"] .zhr-storyboard-card .zhr-btn-label {
     margin-left: 5px;
     font-weight: 600;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-today {
+    font-weight: 600;
+    color: var(--zhr-text);
+}
+
+/* ── Today's visit actions ────────────────────────────────────────────── */
+html[data-zhr-skin="epic"] .zhr-storyboard-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+/* Matches the Schedule and the dashboard summary. */
+html[data-zhr-skin="epic"] .zhr-storyboard-launch {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--zhr-text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-launch--waiting,
+html[data-zhr-skin="epic"] .zhr-storyboard-launch--waiting .fa-video {
+    color: #2E8A57;
+}
+
+/*
+ * Stood down on pages that render their own patient panel — currently the
+ * Schedule, whose snapshot panel sits beside its table. Two panels at once is
+ * confusing enough; two showing DIFFERENT patients is worse.
+ *
+ * Visibility only: the rail keeps its content, because the adopted patient
+ * card holds live Knockout bindings that clearing would destroy.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard.zhr-storyboard--suppressed {
+    display: none;
 }
