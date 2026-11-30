@@ -94,6 +94,18 @@ $skinOptions = $skinPreference->getOptions();
 $ownSkin = $preferences->ownValue(PreferenceCatalog::SKIN, $userId);
 $orgSkin = $preferences->orgDefault(PreferenceCatalog::SKIN);
 $veradigm = $catalog->showVeradigm();
+
+/*
+ * Held in one variable because it is shown twice — as standing guidance above
+ * the forms, and again in the save confirmation where it actually matters.
+ * Two copies of the same sentence would drift.
+ *
+ * Saving already reloads the top window, which covers the skin itself. The
+ * notice is about what a reload cannot reach: the menu is built from
+ * MenuEvent when the shell renders, and several gates (the Veradigm nav
+ * button among them) are resolved into the session at sign-in.
+ */
+$signInNotice = xl('Log out and log back in after changing a preference. Parts of the interface — the menus especially — are built when you sign in, so they will not pick up a change until your next login.');
 ?>
 <!DOCTYPE html>
 <html>
@@ -109,8 +121,16 @@ $veradigm = $catalog->showVeradigm();
 <?php endforeach; ?>
 
 <?php if ($justSaved) : ?>
-    <div class="alert alert-success"><?php echo xlt('Preferences saved.'); ?></div>
+    <div class="alert alert-success">
+        <strong><?php echo xlt('Preferences saved.'); ?></strong>
+        <?php echo text($signInNotice); ?>
+    </div>
 <?php endif; ?>
+
+<div class="alert alert-info" role="note">
+    <i class="fa fa-info-circle mr-1" aria-hidden="true"></i>
+    <?php echo text($signInNotice); ?>
+</div>
 
 <form method="POST" action="settings.php" class="mb-4">
     <input type="hidden" name="csrf_token_form" value="<?php echo attr($csrf); ?>" />

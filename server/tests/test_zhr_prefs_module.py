@@ -203,9 +203,39 @@ def test_menu_listener_attaches_to_real_parent_menu_ids():
     text = (_module_root() / "src" / "MenuListener.php").read_text(encoding="utf-8")
 
     # Verified against interface/main/tabs/menu/menus/standard.json.
-    assert "'misimg'" in text, "Miscellaneous parent menu id"
     assert "'admimg'" in text, "Admin parent menu id"
     assert "['admin', 'super']" in text, "Admin entry must carry an ACL requirement"
+
+
+def test_user_menu_entry_hangs_off_the_shell_post_render_hook():
+    """The user menu is a fixed Knockout template with no PHP extension point,
+    so the entry can only be added from EVENT_BODY_RENDER_POST — the one hook
+    main.php offers after the dropdown is on the page."""
+    listener = (_module_root() / "src" / "UserMenuListener.php").read_text(encoding="utf-8")
+    bootstrap = (_module_root() / "src" / "Bootstrap.php").read_text(encoding="utf-8")
+
+    assert "RenderEvent::EVENT_BODY_RENDER_POST" in bootstrap
+    assert "[$userMenuListener, 'onRenderPost']" in bootstrap
+
+    # The URL and label are escaped onto the tag, never interpolated into JS.
+    assert "attr($this->settingsUrl)" in listener
+    assert "data-zhr-settings-url" in listener
+    # Same cache-busting rule as the skin assets: the version string only
+    # changes on OpenEMR upgrade, so edits need the mtime.
+    assert "filemtime($file)" in listener
+
+
+def test_user_menu_script_targets_the_real_dropdown_and_settings_entry():
+    """Both anchors are OpenEMR's, verified against user_data_template.html.twig.
+    The Settings item is located by its Knockout binding rather than its label
+    so translated installs still match."""
+    text = (_module_root() / "public" / "js" / "user_menu.js").read_text(encoding="utf-8")
+
+    assert "getElementById('userdropdown')" in text
+    assert '[data-bind*="editSettings"]' in text
+    # Reuses the shell's own tab helpers rather than reimplementing navigation.
+    assert "window.navigateTab" in text
+    assert "activateTabByName" in text
 
 
 def test_veradigm_patch_key_matches_the_catalog_constant():

@@ -4,6 +4,7 @@ namespace Zoomly\ZhrPrefs;
 
 use OpenEMR\Events\Core\ScriptFilterEvent;
 use OpenEMR\Events\Core\StyleFilterEvent;
+use OpenEMR\Events\Main\Tabs\RenderEvent;
 use OpenEMR\Menu\MenuEvent;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
@@ -48,6 +49,18 @@ class Bootstrap
         $this->eventDispatcher->addListener(
             MenuEvent::MENU_UPDATE,
             [$menuListener, 'onMenuUpdate']
+        );
+
+        // The user menu is not part of the menu tree, so it needs its own
+        // listener on the shell's post-render hook. See UserMenuListener.
+        $userMenuListener = new UserMenuListener(
+            $this->getSettingsUrl(),
+            $this->getAssetPath(),
+            $this->moduleRoot
+        );
+        $this->eventDispatcher->addListener(
+            RenderEvent::EVENT_BODY_RENDER_POST,
+            [$userMenuListener, 'onRenderPost']
         );
     }
 

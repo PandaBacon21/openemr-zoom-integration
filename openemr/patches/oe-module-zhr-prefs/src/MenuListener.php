@@ -7,13 +7,15 @@ use OpenEMR\Menu\MenuEvent;
 /**
  * Adds "Demo Preferences" to the menu rather than editing the menu JSON.
  *
- * Two entries, one page: Miscellaneous for everyone, Admin for administrators.
+ * Administrators reach it from Admin. Everyone reaches it from the user menu
+ * alongside Settings, which is where a per-user preference belongs — that menu
+ * is not part of this tree, so UserMenuListener handles it.
+ *
  * The page itself re-checks the ACL server-side before rendering or saving the
  * organization section, so the Admin entry is signposting, not security.
  */
 class MenuListener
 {
-    private const PARENT_MISC = 'misimg';
     private const PARENT_ADMIN = 'admimg';
 
     /**
@@ -46,7 +48,6 @@ class MenuListener
     {
         $menu = $event->getMenu();
 
-        $this->attach($menu, self::PARENT_MISC, $this->item('zhrPrefs0', 'msc', []));
         $this->attach($menu, self::PARENT_ADMIN, $this->item('zhrPrefsAdmin0', 'adm', ['admin', 'super']));
         $this->applySkinLabels($menu);
 
