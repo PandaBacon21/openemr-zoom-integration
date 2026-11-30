@@ -12,7 +12,7 @@ The Docker Compose stack in `docker-compose.yml` defines:
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
 | `mariadb`          | OpenEMR database, using MariaDB 11.4                                                                    |
 | `openemr`          | Custom OpenEMR 8.0.0 image built from `openemr/Dockerfile` — bakes in every PHP patch from `openemr/patches/` and every Zoom-branded asset from `openemr/branding/`. Tagged `zoomly-openemr:local`. |
-| `zoom-module-init` | One-shot OpenEMR module registration job for the appointment listener                                   |
+| `zoom-module-init` | One-shot OpenEMR module registration job — registers and activates `zoom_appointment_listener` and `oe-module-zhr-prefs` (skin framework / Demo Preferences) |
 | `postgres`         | PostgreSQL 16 database for the Flask integration service                                                |
 | `dbgate`           | DbGate database browser (MariaDB + Postgres), proxied through Flask at `/admin/db` with JWT cookie auth. **Non-prod only** — gated behind the `non-prod` compose profile and the `ENABLE_DBGATE` env var on `zoom-bridge` |
 | `zoom-bridge`      | Flask integration service plus built React config UI                                                    |
@@ -269,7 +269,9 @@ OpenEMR patch files are baked into the custom `zoomly-openemr:local` image at bu
 
 In dev, `docker-compose.override.yml` bind-mounts these same files over the baked copies so PHP edits take effect on a page refresh without rebuilding the image. `start-dev.sh --baked` skips the override to verify the baked image; staging and prod scripts always run image-authoritative.
 
-The `zoom-module-init` service inserts or activates the `zoom_appointment_listener` module row in OpenEMR's `modules` table.
+The `zoom-module-init` service inserts or activates two module rows in OpenEMR's `modules` table: `zoom_appointment_listener` and `oe-module-zhr-prefs` (the ZHR skin framework / Demo Preferences module). Both statements are guarded `INSERT ... WHERE NOT EXISTS` followed by `UPDATE ... SET mod_active = 1`, so the job is idempotent and re-enables a module that was deactivated by hand. Neither module needs a Modules Manager step.
+
+After a first deployment the skin framework resolves to the stock OpenEMR skin for everyone — the interface is unchanged from upstream until an administrator sets a default. See README §"Choose a UI skin".
 
 The OpenEMR patch helper `ZoomBridge.php` sends signed requests to:
 
