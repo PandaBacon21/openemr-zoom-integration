@@ -1,0 +1,324 @@
+/*
+ * Epic-style patient storyboard rail.
+ *
+ * Injected into #mainFrames_div by js/storyboard.js, which already sits in
+ * the shell as d-flex flex-row — so the rail becomes the first flex item and
+ * the tab content flows to its right with no template change.
+ *
+ * Shell-only: the script guards on #mainFrames_div so this never renders
+ * inside a tab iframe.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard {
+    flex: 0 0 290px;
+    align-self: stretch;
+    /*
+     * Deliberately NOT a scroll container. overflow-y: auto would clip the
+     * Select Encounter dropdown, which is absolutely positioned inside the
+     * card — the menu would open and be cut off at the rail edge.
+     */
+    overflow: visible;
+    padding: 12px;
+    background-color: var(--zhr-banner);
+    border-right: 1px solid var(--zhr-border);
+    font-size: 12px;
+    color: var(--zhr-text);
+}
+
+/* No patient open: take no space at all. */
+html[data-zhr-skin="epic"] .zhr-storyboard:not(.zhr-storyboard--open) {
+    display: none;
+}
+
+/* ── Close bar ────────────────────────────────────────────────────────── */
+/*
+ * Stock puts the chart's close control inline after the patient name as a
+ * small muted "×" — easy to miss, and nothing about it says it closes the
+ * record. js/storyboard.js adds a labelled button at the top of the rail
+ * that drives the same binding, and the original is hidden below.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+}
+
+/*
+ * Deliberately boxless.
+ *
+ * Given a border and a fill this sat directly above Visit History / Select
+ * Encounter / New Encounter and read as a fourth button in that group —
+ * while being neither aligned with them nor the same kind of action. Those
+ * three act on the chart; this one leaves it. Stripping the chrome puts it in
+ * a different visual class, so it stops competing with them.
+ */
+html[data-zhr-skin="epic"] .zhr-close-record {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    /* No horizontal padding: the label sits flush with the rail's right
+     * padding, lining up with the content below rather than floating. */
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--zhr-text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    line-height: 1.5;
+    cursor: pointer;
+}
+
+/* Destructive-action cue on hover only — a red resting state would compete
+ * with the allergy box directly beneath it. */
+html[data-zhr-skin="epic"] .zhr-close-record:hover,
+html[data-zhr-skin="epic"] .zhr-close-record:focus {
+    color: var(--zhr-menu);
+    text-decoration: underline;
+    outline: none;
+}
+
+/*
+ * The stock "×" next to the patient name. Hidden rather than removed: it is
+ * Knockout-rendered and recreated on every patient change, and it is still
+ * the element the Close Record button clicks.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard-card [data-bind*="clearPatient"] {
+    display: none;
+}
+
+/* ── Header ───────────────────────────────────────────────────────────── */
+html[data-zhr-skin="epic"] .zhr-storyboard-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--zhr-border);
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-avatar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background-color: var(--zhr-chrome);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-identity {
+    min-width: 0;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-name {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-meta {
+    color: var(--zhr-text-muted);
+}
+
+/* ── Allergy box ──────────────────────────────────────────────────────── */
+/* Leads the rail and uses the spec's warm tone — the one block a clinician
+   must not miss. */
+html[data-zhr-skin="epic"] .zhr-storyboard-allergies {
+    padding: 8px;
+    margin-bottom: 10px;
+    background-color: #FBE3D6;
+    border: 1px solid #E8C4AE;
+    border-radius: var(--zhr-radius);
+    color: #8A3A12;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-allergies .zhr-storyboard-heading {
+    color: #8A3A12;
+}
+
+/* ── Blocks ───────────────────────────────────────────────────────────── */
+html[data-zhr-skin="epic"] .zhr-storyboard-block {
+    padding: 8px;
+    margin-bottom: 10px;
+    background-color: #FFFFFF;
+    border: 1px solid var(--zhr-border);
+    border-radius: var(--zhr-radius);
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-heading {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--zhr-primary);
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 8px;
+    margin: 0;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-dl dt {
+    color: var(--zhr-text-muted);
+    font-weight: 600;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-dl dd {
+    margin: 0;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-list {
+    margin: 0;
+    padding-left: 16px;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-none,
+html[data-zhr-skin="epic"] .zhr-storyboard-loading {
+    color: var(--zhr-text-muted);
+    font-style: italic;
+}
+
+/* ── Adopted patient card ─────────────────────────────────────────────── */
+/*
+ * js/storyboard.js moves #attendantData out of the shell's top row and into
+ * the rail, so the horizontal patient bar disappears entirely and its
+ * contents — picture, encounter selector, new-encounter actions — live in
+ * the sidebar instead. The element is moved, not rebuilt, so its Knockout
+ * bindings and handlers survive.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard-card {
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--zhr-border);
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-card #attendantData {
+    background-color: transparent;
+    padding: 0;
+}
+
+/*
+ * The card is built as a horizontal bar. Inside a 260px rail its rows need
+ * to stack and wrap rather than run off the edge.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard-card .d-lg-inline-flex,
+html[data-zhr-skin="epic"] .zhr-storyboard-card .float-left {
+    display: block;
+    float: none;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-card .form-group {
+    margin-bottom: 4px;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-card .patientPicture img {
+    max-width: 72px;
+    height: auto;
+    border-radius: var(--zhr-radius);
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-card .ptName {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--zhr-text);
+}
+
+/*
+ * The shell's own slot for the card is now empty; collapse it so no gap is
+ * left where the horizontal bar used to sit.
+ */
+html[data-zhr-skin="epic"] #mainBox > #attendantData {
+    display: none;
+}
+
+/*
+ * Encounter controls.
+ *
+ * The card lays these out as one horizontal .btn-group — history, Select
+ * Encounter, New Encounter — which runs off the side of a narrow rail. They
+ * wrap here instead, and the padding base.css adds to every .btn is trimmed
+ * so three controls fit on one line where possible.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard-card .btn-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    width: 100%;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-card .btn-group .btn-group {
+    width: auto;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-card .btn-group > .btn,
+html[data-zhr-skin="epic"] .zhr-storyboard-card .dropdown-toggle {
+    flex: 0 1 auto;
+    padding: 0 8px;
+    border-radius: var(--zhr-radius);
+    white-space: nowrap;
+}
+
+/* The menu must escape the rail's width, not inherit it. */
+html[data-zhr-skin="epic"] .zhr-storyboard-card .dropdown-menu {
+    min-width: 240px;
+    z-index: 1050;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-card .patientCurrentEncounter {
+    margin-top: 6px;
+    color: var(--zhr-text-muted);
+}
+
+/* Label appended to the card's icon-only encounter actions. */
+html[data-zhr-skin="epic"] .zhr-storyboard-card .zhr-btn-label {
+    margin-left: 5px;
+    font-weight: 600;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-today {
+    font-weight: 600;
+    color: var(--zhr-text);
+}
+
+/* ── Today's visit actions ────────────────────────────────────────────── */
+html[data-zhr-skin="epic"] .zhr-storyboard-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+/* Matches the Schedule and the dashboard summary. */
+html[data-zhr-skin="epic"] .zhr-storyboard-launch {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--zhr-text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+html[data-zhr-skin="epic"] .zhr-storyboard-launch--waiting,
+html[data-zhr-skin="epic"] .zhr-storyboard-launch--waiting .fa-video {
+    color: #2E8A57;
+}
+
+/*
+ * Stood down on pages that render their own patient panel — currently the
+ * Schedule, whose snapshot panel sits beside its table. Two panels at once is
+ * confusing enough; two showing DIFFERENT patients is worse.
+ *
+ * Visibility only: the rail keeps its content, because the adopted patient
+ * card holds live Knockout bindings that clearing would destroy.
+ */
+html[data-zhr-skin="epic"] .zhr-storyboard.zhr-storyboard--suppressed {
+    display: none;
+}

@@ -8,6 +8,49 @@ from app.extensions import get_openemr_db_engine
 logger = logging.getLogger(__name__)
 
 
+def _claim_encounter(conn, encounter: int, external_id: str | None, eid: int) -> bool:
+    """
+    Stamp `external_id = 'zoom_eid_{eid}'` on an encounter we have adopted but
+    did not create.
+
+    The stamp is what every downstream "is this a Zoom encounter?" check reads:
+    `complete_zoom_note` refuses with `not_zoom_encounter` without it, and
+    forms.php hides the Retrieve Zoom Note button. Resolving an encounter and
+    writing a note to it is therefore not enough — it has to be marked, or the
+    note lands on a chart the rest of the pipeline does not recognise.
+
+    Non-empty values are never overwritten. Another `zoom_eid_*` would mean two
+    appointments fighting over one encounter, and the seeded historical
+    encounters carry their own ids (`zpanel_h184`) that must survive.
+
+    Args:
+        conn:        open connection; the caller owns the transaction
+        encounter:   encounter number to stamp
+        external_id: its current external_id, already read by the caller
+        eid:         appointment id to link it to
+
+    Returns:
+        True if a stamp was written.
+    """
+    if external_id:
+        return False
+
+    # The WHERE guard repeats the emptiness check rather than trusting the
+    # value read above: it keeps the write safe if another path stamped the
+    # row in between, and makes it a no-op when form_encounter has no such row.
+    result = conn.execute(
+        text("""
+            UPDATE form_encounter
+            SET external_id = :external_id
+            WHERE encounter = :encounter
+            AND (external_id IS NULL OR external_id = '')
+        """),
+        {"external_id": f"zoom_eid_{eid}", "encounter": int(encounter)}
+    )
+
+    return bool(result.rowcount)
+
+
 def find_encounter_for_appointment(eid: int, pid: int, provider_id: int) -> tuple[int | None, str | None]:
     """
     Find an existing encounter for a given appointment.
@@ -18,6 +61,7 @@ def find_encounter_for_appointment(eid: int, pid: int, provider_id: int) -> tupl
     upsert_patient_tracker too):
 
         1. patient_tracker.encounter for this eid (non-zero)        → 'tracker'
+           Stamps external_id if the encounter does not carry one.
         2. form_encounter.external_id = 'zoom_eid_{eid}'            → 'external_id'
            Legacy fallback for the gap window before tracker
            backfills land on all existing appointments.
@@ -34,14 +78,32 @@ def find_encounter_for_appointment(eid: int, pid: int, provider_id: int) -> tupl
     try:
         with engine.begin() as conn:
             # --- 1. Canonical: patient_tracker.encounter ---
+            #
+            # external_id comes back with it so an adopted-but-unstamped
+            # encounter can be claimed here. Path 3 below also stamps, but it
+            # is unreachable for a UI-created encounter: OpenEMR's
+            # manage_tracker_status fills patient_tracker.encounter the moment
+            # the UI creates one, so this path always hits first and used to
+            # return without marking it. The note then wrote to an encounter
+            # that no Zoom-link check would recognise — eSign completion
+            # skipped as not_zoom_encounter and the Retrieve Zoom Note button
+            # never rendered.
             result = conn.execute(
-                text("SELECT encounter FROM patient_tracker WHERE eid = :eid AND encounter > 0 LIMIT 1"),
+                text("""
+                    SELECT t.encounter, e.external_id
+                    FROM patient_tracker t
+                    LEFT JOIN form_encounter e ON e.encounter = t.encounter
+                    WHERE t.eid = :eid AND t.encounter > 0
+                    LIMIT 1
+                """),
                 {"eid": int(eid)}
             ).fetchone()
             if result:
+                claimed = _claim_encounter(conn, result.encounter, result.external_id, eid)
                 logger.info(
                     f"openemr.find_encounter | Found via patient_tracker eid={eid} "
                     f"→ encounter={result.encounter}"
+                    + (f" — stamped external_id=zoom_eid_{eid}" if claimed else "")
                 )
                 return result.encounter, "tracker"
 
