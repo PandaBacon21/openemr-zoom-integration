@@ -34,6 +34,13 @@ Current implemented areas:
   - Dual-context auth: OpenEMR nav icon → `ZoomBridge`-signed `/veradigm/launch` → short-lived `veradigm_session` cookie (EHR context, provider-defaulted); admin Config tab uses the admin JWT (all providers). Unauthenticated standalone access 302s to the OpenEMR login
   - Meetings minted on demand into an isolated `VeradigmMeeting` table (never `MeetingRecord`), so Veradigm never enters the Epic note/status pipeline or writes `pc_website`
   - Dedicated `Zoomly Veradigm Clinic` facility (id 5); Hydrate Demo Data creates 2 Veradigm appointments per mapped provider (no Zoom meeting)
+- ZHR skin framework (`oe-module-zhr-prefs`) — a switchable UI layer over OpenEMR, image-baked and auto-registered, so no Modules Manager step is needed:
+  - One folder per skin under `public/skins/<id>/` holding a `skin.json` manifest plus CSS and JS. Adding a skin requires no PHP; the registry discovers it, validates the manifest, and refuses asset paths that escape the skin folder
+  - Every rule is scoped under `html[data-zhr-skin="<id>"]`, so the stock skin renders byte-identical to upstream OpenEMR and skins cannot bleed into each other
+  - Resolution order is the user's own choice → the install-wide default → stock. Preferences live in `user_settings` (`setting_user = 0` is OpenEMR's global-default convention), so there is no new table
+  - **Demo Preferences** page in the user menu beside Settings: per-user skin choice and a show/hide toggle for the Veradigm launch icon. Administrators additionally get an Organization Defaults section to set the install-wide skin and to lock user choice off
+  - Assets are `filemtime`-stamped — OpenEMR's own cache-buster is the version string, which only changes on upgrade
+  - **Epic-style skin** currently covers the shell (system bar, workspace tabs), calendar (day/week/month, single and multi-provider), Flow Board / Schedule (status pills, filter panel, patient snapshot side panel), the patient storyboard rail, and the chart pages (left section nav, in-page dashboard section jumps). A patient snapshot endpoint backs the rail and panel, ACL-gated server-side with blocks omitted rather than emptied, so it can never imply "none recorded" when the real answer is "you may not see them"
 - OpenEMR listener patch module wiring for `AppointmentSetEvent` and `AppointmentDialogCloseEvent`
 - OpenEMR provider + appointment type lookup helpers
 - Zoom user lookup helper
@@ -128,7 +135,17 @@ To simulate staging/prod locally — running the baked OpenEMR image (`zoomly-op
 ./server/scripts/start-dev.sh --baked
 ```
 
-This skips the override entirely (explicit `-f docker-compose.yml`) so you can confirm a patch change is actually baked into the image before deploying. After landing a patch edit, run `docker compose build openemr` to refresh the image, then `start-dev.sh --baked` to verify.
+This skips the override entirely (explicit `-f docker-compose.yml`), so you can confirm a change is actually baked into the images before deploying.
+
+`--baked` rebuilds `openemr` and `zoom-bridge` first, because otherwise it would start whatever images happen to exist and prove nothing. It drops *every* override mount, not just the OpenEMR patches — `./server/app`, `./server/migrations` and `./server/alembic.ini` are mounted too, so a stale `zoom-bridge` image means the Flask container runs months-old code. The usual symptom is `alembic upgrade head` failing with `Can't locate revision identified by '<rev>'`: the database is correctly stamped at a migration the baked image has no file for.
+
+The build is not `--no-cache`, so it's near-instant when nothing changed. Pass `--no-build` to skip it for a plain restart:
+
+```bash
+./server/scripts/start-dev.sh --baked --no-build
+```
+
+`start-staging.sh` and `start-prod.sh` deliberately never build — there, a restart rebuilding from a dirty working tree would be a hazard, so `docker compose build --no-cache` stays a separate deploy step.
 
 ### 3. Run database migrations
 
@@ -150,7 +167,15 @@ Loads 7 ordered SQL files into a single MariaDB session (idempotent — re-runs 
 
 Current seed shape: 4 facilities, 18 patient-panel providers, 108 patients (PIDs 100-207), 292 weekday appointments, regional pharmacies/payers, complete patient contact/insurance fields, and provider+nurse care teams.
 
-### 5. (Optional) React development with HMR
+### 5. (Optional) Choose a UI skin
+
+A fresh install resolves to the stock OpenEMR skin, so the interface looks exactly like upstream until someone chooses otherwise — expected, not a failed deploy.
+
+To switch the whole install: log in as an administrator, open the user menu (top right) → **Demo Preferences** → *Organization Defaults*, pick a skin, save. Individual users can override that for themselves in the same page under *My Preferences*, unless the administrator has unchecked user choice.
+
+Saving reloads the shell, but **log out and back in** for the change to be picked up everywhere — the menus are built at sign-in.
+
+### 6. (Optional) React development with HMR
 
 The Flask container serves the production Vite build out of `server/app/static/`. For frontend development with hot-module-reload:
 
