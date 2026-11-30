@@ -15,8 +15,32 @@
 #     so OpenEMR runs from the baked zoomly-openemr:local image with no patch
 #     shadowing, and zoom-bridge runs gunicorn-gevent (not the Flask dev
 #     server). Use this to simulate staging/prod locally and confirm the
-#     baked image works before deploying. No chmod block — the image already
+#     baked images work before deploying. No chmod block — the image already
 #     has correct ownership.
+#
+#     --baked rebuilds both images first, because it cannot otherwise keep
+#     that promise: it would start whatever images happen to exist, which may
+#     be months old. The override hides this in default mode by mounting
+#     ./server/app, ./server/migrations and ./server/alembic.ini over the
+#     baked copies; --baked drops those mounts, so a stale zoom-bridge image
+#     shows up as `alembic upgrade head` failing with "Can't locate revision
+#     identified by '<rev>'" — the DB stamped at a migration the image has no
+#     file for.
+#
+#     The build is deliberately NOT --no-cache. Docker invalidates COPY
+#     layers on file content, so this is near-instant when nothing changed
+#     and correct when something did. --no-cache is only needed to re-run the
+#     non-content-addressed layers (apt / uv installs).
+#
+#   - --no-build: skip that rebuild for a plain restart. Only meaningful
+#     alongside --baked; default mode never builds, since the bind mounts
+#     make it unnecessary.
+#
+# Note the contrast with start-staging.sh / start-prod.sh, which never build:
+# there, a restart silently rebuilding from a dirty working tree would be a
+# real hazard, so `docker compose build` stays a separate deploy step. Here
+# the whole point of --baked is the rehearsal, so it has to guarantee the
+# images match the tree.
 #
 # On a fresh clone: copy docker-compose.override.yml.example to
 # docker-compose.override.yml. Without that file, the default mode runs as
@@ -25,7 +49,32 @@
 
 set -e
 
-if [[ "$1" == "--baked" ]]; then
+BAKED=false
+BUILD=true
+
+for arg in "$@"; do
+    case "$arg" in
+        --baked)
+            BAKED=true
+            ;;
+        --no-build)
+            BUILD=false
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            echo "Usage: $(basename "$0") [--baked] [--no-build]" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "$BAKED" == true ]]; then
+    if [[ "$BUILD" == true ]]; then
+        # Both images, not just openemr: --baked runs the baked zoom-bridge too.
+        echo "Building images so --baked runs what a deploy would run..."
+        docker compose -f docker-compose.yml build openemr zoom-bridge
+    fi
+
     echo "Starting Zoomly dev stack (--baked: image-authoritative, no override)..."
     docker compose -f docker-compose.yml --profile non-prod up -d
 

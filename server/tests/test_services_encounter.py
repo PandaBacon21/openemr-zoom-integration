@@ -16,18 +16,27 @@ def _fake_engine(rows_by_query: list):
     of the queued results. Each entry in `rows_by_query` is either:
       - dict-like with `.fetchone()` returning a SimpleNamespace or None
       - None (no row)
+
+    Every statement is recorded on the returned engine as `.statements`, a
+    list of (sql, params), so tests can assert on writes the code issues but
+    never reads back — the external_id stamp being the one that matters here.
     """
     iterator = iter(rows_by_query)
+    statements: list[tuple[str, dict]] = []
 
     class FakeResult:
         def __init__(self, row):
             self._row = row
+            # UPDATE callers read rowcount to tell a landed write from a
+            # guarded no-op; one affected row is the landed case.
+            self.rowcount = 1
 
         def fetchone(self):
             return self._row
 
     class FakeConn:
         def execute(self, query, params=None):
+            statements.append((str(query), params or {}))
             try:
                 return FakeResult(next(iterator))
             except StopIteration:
@@ -46,20 +55,80 @@ def _fake_engine(rows_by_query: list):
         def connect(self):
             return FakeConn()
 
-    return FakeEngine()
+    engine = FakeEngine()
+    engine.statements = statements
+    return engine
+
+
+def _external_id_stamps(engine) -> list[dict]:
+    """Params of every UPDATE that writes form_encounter.external_id."""
+    return [
+        params for sql, params in engine.statements
+        if "UPDATE form_encounter" in sql and "external_id" in sql
+    ]
 
 
 # -- find_encounter_for_appointment -----------------------------------------
 
 def test_find_encounter_resolves_via_patient_tracker_first(monkeypatch):
     """patient_tracker.encounter > 0 → returns ('tracker' source)."""
+    engine = _fake_engine([
+        SimpleNamespace(encounter=555001, external_id="zoom_eid_999"),
+    ])
     monkeypatch.setattr(
         "app.services.openemr.encounter.encounter.get_openemr_db_engine",
-        lambda: _fake_engine([SimpleNamespace(encounter=555001)]),
+        lambda: engine,
     )
     encounter, source = find_encounter_for_appointment(eid=999, pid=100, provider_id=10)
     assert encounter == 555001
     assert source == "tracker"
+    # Already linked — nothing to claim, so no write at all.
+    assert _external_id_stamps(engine) == []
+
+
+def test_find_encounter_stamps_tracker_encounter_that_has_no_external_id(monkeypatch):
+    """
+    Regression: a UI-created encounter is adopted via the tracker but carries
+    no external_id, so every downstream Zoom-link check fails on it —
+    complete_zoom_note skipped as not_zoom_encounter and forms.php hid the
+    Retrieve Zoom Note button, even though the note had been written to it.
+
+    The manual_fallback path already stamps, but it cannot run here:
+    OpenEMR's manage_tracker_status populates patient_tracker.encounter as
+    soon as the UI creates the encounter, so the tracker path always wins.
+    """
+    engine = _fake_engine([
+        SimpleNamespace(encounter=555004, external_id=None),
+    ])
+    monkeypatch.setattr(
+        "app.services.openemr.encounter.encounter.get_openemr_db_engine",
+        lambda: engine,
+    )
+    encounter, source = find_encounter_for_appointment(eid=472, pid=184, provider_id=16)
+
+    assert (encounter, source) == (555004, "tracker")
+    assert _external_id_stamps(engine) == [
+        {"external_id": "zoom_eid_472", "encounter": 555004}
+    ]
+
+
+def test_find_encounter_never_overwrites_a_foreign_external_id(monkeypatch):
+    """
+    The seeded historical encounters carry their own ids (zpanel_h<pid>), and
+    another zoom_eid_* would mean two appointments fighting over one
+    encounter. Neither may be reassigned.
+    """
+    engine = _fake_engine([
+        SimpleNamespace(encounter=555005, external_id="zpanel_h184"),
+    ])
+    monkeypatch.setattr(
+        "app.services.openemr.encounter.encounter.get_openemr_db_engine",
+        lambda: engine,
+    )
+    encounter, source = find_encounter_for_appointment(eid=472, pid=184, provider_id=16)
+
+    assert (encounter, source) == (555005, "tracker")
+    assert _external_id_stamps(engine) == []
 
 
 def test_find_encounter_falls_through_to_external_id_when_tracker_empty(monkeypatch):

@@ -1,0 +1,143 @@
+/*
+ * Epic-style patient dashboard layout.
+ *
+ * js/dashboard.js moves the section nav into a left column and the existing
+ * page content beside it. All content is OpenEMR's own — only the
+ * arrangement and styling change.
+ */
+html[data-zhr-skin="epic"] .zhr-chart-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 12px;
+}
+
+/*
+ * The nav column is sticky so it stays in view as long content scrolls,
+ * which is the closest these separate documents get to a persistent rail —
+ * each chart page is its own document in the tab iframe, so the nav is
+ * necessarily re-rendered per page rather than genuinely persisting.
+ */
+html[data-zhr-skin="epic"] .zhr-chart-nav {
+    position: sticky;
+    top: 12px;
+    /*
+     * With the dashboard's ~16 section links expanded underneath, the rail is
+     * taller than the viewport on shorter screens — and a sticky element
+     * taller than its container simply scrolls off, taking the lower entries
+     * with it. Capping it and letting the rail scroll internally keeps every
+     * entry reachable.
+     */
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav {
+    flex: 0 0 190px;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-main {
+    flex: 1 1 auto;
+    /* Without these the page's wide tables force the column wider than the
+     * viewport, pushing the nav off screen and scrolling the whole tab. */
+    min-width: 0;
+    overflow-x: auto;
+}
+
+/* ── Section nav, stacked ─────────────────────────────────────────────── */
+html[data-zhr-skin="epic"] .zhr-chart-nav nav.navbar {
+    display: block;
+    padding: 6px 0;
+    background-color: #FFFFFF;
+    border: 1px solid var(--zhr-border);
+    border-radius: var(--zhr-radius);
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav .navbar-collapse {
+    display: block;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav .navbar-nav {
+    flex-direction: column;
+    width: 100%;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav .nav-item,
+html[data-zhr-skin="epic"] .zhr-chart-nav .nav-item.dropdown {
+    width: 100%;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav .nav-link {
+    display: block;
+    padding: 6px 10px;
+    border-left: 3px solid transparent;
+    color: var(--zhr-text);
+    font-size: 13px;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav .nav-link:hover {
+    background-color: var(--zhr-panel);
+}
+
+/*
+ * The active section is marked by OpenEMR with an "active" class on the
+ * list item, so the accent follows whichever page is open.
+ */
+html[data-zhr-skin="epic"] .zhr-chart-nav .nav-item.active > .nav-link,
+html[data-zhr-skin="epic"] .zhr-chart-nav .nav-link.active {
+    background-color: #FFFFFF;
+    border-left-color: var(--zhr-menu);
+    font-weight: 600;
+}
+
+/* ── Dashboard section list ───────────────────────────────────────────── */
+/*
+ * js/dashboard.js hangs this list off the Dashboard nav entry, one link per
+ * card on the Medical Record Dashboard. It is deliberately quieter than the
+ * page links above it: these are in-page jumps, not navigation.
+ */
+html[data-zhr-skin="epic"] .zhr-chart-nav .zhr-section-nav {
+    list-style: none;
+    margin: 2px 0 6px;
+    padding: 0;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav .zhr-section-link {
+    display: block;
+    /* Indented past the 3px accent border the page links carry, so the
+     * hierarchy reads without a second border or a bullet. */
+    padding: 3px 10px 3px 22px;
+    color: var(--zhr-text-muted);
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-nav .zhr-section-link:hover,
+html[data-zhr-skin="epic"] .zhr-chart-nav .zhr-section-link:focus {
+    background-color: var(--zhr-panel);
+    color: var(--zhr-text);
+    text-decoration: none;
+}
+
+/* Submenus stack inline rather than floating out of a narrow column. */
+html[data-zhr-skin="epic"] .zhr-chart-nav .dropdown-menu {
+    position: static;
+    float: none;
+    border: 0;
+    padding: 0;
+    margin: 0 0 0 10px;
+    background-color: transparent;
+    box-shadow: none;
+}
+
+/* ── Cards ────────────────────────────────────────────────────────────── */
+html[data-zhr-skin="epic"] .zhr-chart-main section.card {
+    border: 1px solid var(--zhr-border);
+    border-radius: var(--zhr-radius);
+}
+
+html[data-zhr-skin="epic"] .zhr-chart-main .section-header,
+html[data-zhr-skin="epic"] .zhr-chart-main .section-header-dynamic {
+    background-color: var(--zhr-panel);
+    border-bottom: 1px solid var(--zhr-border);
+}
