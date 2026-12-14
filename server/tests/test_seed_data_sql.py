@@ -73,6 +73,24 @@ def test_seed_data_includes_users_secure_rows_for_staff_logins():
         assert f"'{username}'" in text
 
 
+def test_seed_sql_contains_no_password_hashes():
+    # Passwords come from DEMO_USER_PASSWORD in .env; seed.sh hashes it into
+    # @demo_password_hash. A hash literal here would put credentials in git.
+    text = _demo_sql_text()
+
+    assert not re.search(r"\$2[aby]\$\d\d\$", text), (
+        "bcrypt hash literal found in seed SQL — use @demo_password_hash"
+    )
+    assert "@demo_password_hash" in text
+
+
+def test_seed_script_hashes_demo_password_from_env():
+    text = _seed_script_text()
+
+    assert "DEMO_USER_PASSWORD" in text
+    assert "SET @demo_password_hash" in text
+
+
 def test_contact_center_users_are_fhir_visible_but_not_schedulable():
     text = _demo_sql_text()
 

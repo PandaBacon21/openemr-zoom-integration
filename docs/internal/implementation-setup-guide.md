@@ -123,7 +123,9 @@ Run this after OpenEMR has finished its first boot and the MariaDB container is 
 ./seed_data/seed.sh
 ```
 
-The script loads `MYSQL_ROOT_PASSWORD`, `OPENEMR_DB_NAME`, and optional `MARIADB_CONTAINER` from `.env`. It defaults to the Compose MariaDB container name `mariadb-emr` and database name `openemr`.
+The script loads `MYSQL_ROOT_PASSWORD`, `OPENEMR_DB_NAME`, `DEMO_USER_PASSWORD`, and optional `MARIADB_CONTAINER` / `OPENEMR_CONTAINER` from `.env`. It defaults to the Compose MariaDB container name `mariadb-emr`, OpenEMR container `openemr`, and database name `openemr`.
+
+Every seeded login (staff and patient portal) uses `DEMO_USER_PASSWORD`. The script hashes it with PHP's `password_hash()` inside the running `openemr` container and passes the hash to the SQL as `@demo_password_hash`, so the repo holds neither the password nor a hash. If the variable is missing, or the OpenEMR container isn't running, the script stops before touching the database. To change the password, update `.env` and re-run `./seed_data/reset.sh && ./seed_data/seed.sh`.
 
 Demo patient, provider, nurse, medical assistant and Front Office agent emails are all defined directly in the seed files — patients in `seed_data/05_patients.sql`, staff in `seed_data/03_staff.sql`. The seed loader (`seed.sh`) cat-pipes `01_globals.sql` through `07_clinical_data.sql` into a single mariadb session so cross-file `@var` references resolve correctly.
 
@@ -191,6 +193,8 @@ postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POST
 | `OPENEMR_DB_PORT`     | MariaDB port                                                     | In compose, `3306`                   |
 | `OPENEMR_DB_NAME`     | OpenEMR database name                                            | In compose/examples, `openemr`       |
 | `MARIADB_CONTAINER`   | Optional container name used by seed/reset scripts               | Defaults to `mariadb-emr`            |
+| `DEMO_USER_PASSWORD`  | Login password for every seeded staff user and patient-portal account. `seed.sh` hashes it (bcrypt, via PHP in the OpenEMR container) and injects it as `@demo_password_hash`, so no password or hash is committed | Choose for the deployment; required by `seed.sh` |
+| `OPENEMR_CONTAINER`   | Optional OpenEMR container name `seed.sh` uses to hash `DEMO_USER_PASSWORD` | Defaults to `openemr`                |
 
 The Flask service builds `OPENEMR_DB_URI` from the `OPENEMR_DB_*` values and uses it for direct SQL queries where no OpenEMR API endpoint exists.
 

@@ -127,39 +127,37 @@ INSERT INTO `users` (
  3, 0, 'med_asst', '356AM0700X', 'standard', 'standard');
 
 -- =============================================================================
--- STAFF SECURE PASSWORDS (ZoomDem0!)
+-- STAFF SECURE PASSWORDS — every login uses DEMO_USER_PASSWORD from .env,
+-- hashed by seed.sh into @demo_password_hash. No password material lives here.
 -- =============================================================================
 
 INSERT INTO users_secure (id, username, password, last_update_password) VALUES
-(10, 'moconnor',   '$2y$12$HeGh8SpI7B2Lv/7yhXhzteJ6xssabt0yZowdRy2346gH1JpWz67p2', NOW()),
-(11, 'erodriguez', '$2y$12$w1I6JUkBsl1O9yuo7LSmte0DEGC.4ewzgNISqDRglz9PNPsFDMJ6y', NOW()),
-(12, 'amiller',    '$2y$12$HFxqNhdpiD3tXpi7ZebNae7ClwQZ/5IAO9Ll8zBAbxzSrXwnZGXzS', NOW()),
-(13, 'mthompson',  '$2y$12$9Bx9nibZUz2LzKaYCphJCeFrEeSfE1tPjaGLXccaDN7QZaqV9kLdS', NOW()),
-(20, 'blee',       '$2y$12$4GWtwxpsqqwSYwAE58stXuyHu9wE7YYkQh/mvBb/Jw3tFXPZ9155m', NOW()),
-(21, 'amartin',    '$2y$12$LfXdio/YMJ7br6BFTgWd3e9kgMKf173W2dqUzXoBjmIcmPXmrlDnS', NOW()),
-(30, 'lpatel',     '$2y$12$CBV47dDP/2CvTxaO7bER4.XTm0z6zTJSrfKLcz6gOk5ViFJWGTFHi', NOW()),
-(31, 'hsong',      '$2y$12$9jMeSDX.LGvUw61ENWAXyenoSGfXrQ4gMS2rI6klVr0kdF5LP6kxK', NOW()),
-(14, 'jnelson', '$2y$12$52dNJeE6mVy6/ldpvgd0LevYze/lUYUst3KrbfkdJpp3x2DXDNd3S', NOW()),
-(15, 'ppatel',     '$2y$12$76qMLLY/H6Do9yalJatWxesKaVJyBAiAGv0mF3mBfccIQ.fqMejEO', NOW()),
-(16, 'mchen',    '$2y$12$ePXFgy39T4/fL/k/3XlBNeQcT48WXcsIdwzEpplRqsYgNq3AeCtB6', NOW()),
-(17, 'meriksson', '$2y$12$waV7k5AtmrDHjzerAAFpqu85XhhjF8S9sg4aZFOx6zPg3rWZCwvx2', NOW()),
-(18, 'ytanaka',     '$2y$12$e3BBDBFBN.qz4.efJiMyPO5RcmCtiMkd8jL7sQUJkkebiG7ZCEdSu', NOW()),
-(19, 'egarcia',    '$2y$12$/GrDkpLl.vnlRtyeTWg3oeVZ2lu2RtDrkNWStMSlpAh./6vIPp8eG', NOW()),
-(22, 'ljohnson',   '$2y$12$dj4OxewFHZY2m4jp/BEEG.jHMb6vTJ65rzdIKkM1FUaw0KX5Vx09y', NOW()),
-(23, 'danderson',   '$2y$12$IvYsCD6Ph5VMegroGZ6wEOQQ.2ABhUm5x9M87uGKtUxZ1wM4J6O12', NOW()),
-(24, 'jsmith',       '$2y$12$uIfo6s2Kvaket.0uKkLefeJLqa9R3HulrDa9XTcanBFyWL8BWCtJu', NOW()),
-(25, 'bwilliams',   '$2y$12$9QnCTFw2yXb6/KvOY4muAuDVDYKVmT/hEDkx.aqQPg/fE3sSa376S', NOW()),
-(26, 'htanaka',  '$2y$12$J1I9hwTR77kJyO0EF1xPU.bkpOwpGfcxWFKJu1GZZvaUPukUV8n.K', NOW()),
-(27, 'dthompson',  '$2y$12$GXr1quBEM2LyXqDsrotI2Oyj53ihkg6263/SzKl8eui4Wd3SmrhJW', NOW()),
-(32, 'smartinez',  '$2y$12$tREJimaI7taQ2ccv6wELkO9iTwNpr2PzT02ipQrfvIzxIztoJurWm', NOW()),
-(33, 'kwatanabe',    '$2y$12$RfgtuTNYjutkCCwWtFAnXeVe1LageEPaji8mwWtWQi9X2pYIkArqS', NOW()),
-(34, 'mrodriguez', '$2y$12$/.51R5g.cGDfGFfYl/tyB.KTSSUvra1CM1TUIECdK7LjQ76X.Bei6', NOW()),
-(35, 'ewilson',     '$2y$12$TqKEUDf5oWyUduqqemryzeXlMWtHzK4LQw5u6pDAQkN6KJ1w5JD/e', NOW()),
-(36, 'clewis',    '$2y$12$CaoT3Gz0uzk97gvSZte7feT7wRW5NP3CebOck1ot9Imc/EKKDbK1S', NOW()),
--- schen reuses the dthompson hash: every demo password is ZoomDem0!, and
--- the hashes are interchangeable per-user-id. Cheaper than generating a new
--- bcrypt and the demo never inspects raw hashes.
-(37, 'schen',     '$2y$12$GXr1quBEM2LyXqDsrotI2Oyj53ihkg6263/SzKl8eui4Wd3SmrhJW', NOW());
+(10, 'moconnor',   @demo_password_hash, NOW()),
+(11, 'erodriguez', @demo_password_hash, NOW()),
+(12, 'amiller',    @demo_password_hash, NOW()),
+(13, 'mthompson',  @demo_password_hash, NOW()),
+(20, 'blee',       @demo_password_hash, NOW()),
+(21, 'amartin',    @demo_password_hash, NOW()),
+(30, 'lpatel',     @demo_password_hash, NOW()),
+(31, 'hsong',      @demo_password_hash, NOW()),
+(14, 'jnelson', @demo_password_hash, NOW()),
+(15, 'ppatel',     @demo_password_hash, NOW()),
+(16, 'mchen',    @demo_password_hash, NOW()),
+(17, 'meriksson', @demo_password_hash, NOW()),
+(18, 'ytanaka',     @demo_password_hash, NOW()),
+(19, 'egarcia',    @demo_password_hash, NOW()),
+(22, 'ljohnson',   @demo_password_hash, NOW()),
+(23, 'danderson',   @demo_password_hash, NOW()),
+(24, 'jsmith',       @demo_password_hash, NOW()),
+(25, 'bwilliams',   @demo_password_hash, NOW()),
+(26, 'htanaka',  @demo_password_hash, NOW()),
+(27, 'dthompson',  @demo_password_hash, NOW()),
+(32, 'smartinez',  @demo_password_hash, NOW()),
+(33, 'kwatanabe',    @demo_password_hash, NOW()),
+(34, 'mrodriguez', @demo_password_hash, NOW()),
+(35, 'ewilson',     @demo_password_hash, NOW()),
+(36, 'clewis',    @demo_password_hash, NOW()),
+(37, 'schen',     @demo_password_hash, NOW());
 
 -- =============================================================================
 -- ACL
@@ -384,15 +382,14 @@ INSERT INTO `users` (
  'Rachel',    'Sullivan', 'Front Office', 'Contact Center', 'rachel.sullivan@example.org',   'rachel.sullivan@example.org',
  2, 0, 'physician', '207Q00000X', 'standard', 'standard', 'MD', '1234567913', 'Contact Center Admin');
 
--- Passwords (all ZoomDem0! — reuses an existing valid bcrypt hash; every demo
--- password is the same, so hashes are interchangeable per user id).
+-- Passwords: same @demo_password_hash as every other seeded login (see seed.sh).
 INSERT INTO users_secure (id, username, password, last_update_password) VALUES
-(40, 'abennett',  '$2y$12$HeGh8SpI7B2Lv/7yhXhzteJ6xssabt0yZowdRy2346gH1JpWz67p2', NOW()),
-(41, 'rharris',   '$2y$12$HeGh8SpI7B2Lv/7yhXhzteJ6xssabt0yZowdRy2346gH1JpWz67p2', NOW()),
-(42, 'akim',      '$2y$12$HeGh8SpI7B2Lv/7yhXhzteJ6xssabt0yZowdRy2346gH1JpWz67p2', NOW()),
-(43, 'mnilsson',  '$2y$12$HeGh8SpI7B2Lv/7yhXhzteJ6xssabt0yZowdRy2346gH1JpWz67p2', NOW()),
-(44, 'jsmith2',   '$2y$12$HeGh8SpI7B2Lv/7yhXhzteJ6xssabt0yZowdRy2346gH1JpWz67p2', NOW()),
-(45, 'rsullivan', '$2y$12$HeGh8SpI7B2Lv/7yhXhzteJ6xssabt0yZowdRy2346gH1JpWz67p2', NOW());
+(40, 'abennett',  @demo_password_hash, NOW()),
+(41, 'rharris',   @demo_password_hash, NOW()),
+(42, 'akim',      @demo_password_hash, NOW()),
+(43, 'mnilsson',  @demo_password_hash, NOW()),
+(44, 'jsmith2',   @demo_password_hash, NOW()),
+(45, 'rsullivan', @demo_password_hash, NOW());
 
 -- ACL: one ARO per user, mapped to the stock Front Office group (value='front').
 INSERT IGNORE INTO gacl_aro (id, section_value, value, order_value, name, hidden) VALUES

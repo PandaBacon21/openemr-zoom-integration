@@ -241,18 +241,18 @@ UPDATE patient_data SET allow_patient_portal = 'YES', cmsportal_login = 'carlos.
 UPDATE patient_data SET allow_patient_portal = 'YES', cmsportal_login = 'linda.whitaker'    WHERE pid = 105;
 
 -- =============================================================================
--- PATIENT PASSWORDS (ZoomDem0!)
+-- PATIENT PASSWORDS — same @demo_password_hash as staff (see seed.sh).
 -- =============================================================================
 
 INSERT IGNORE INTO patient_access_onsite
     (pid, portal_username, portal_pwd, portal_pwd_status, portal_login_username)
 VALUES
-    (100, 'james.harrison', '$2y$12$EIpHTZKZfZeol9IvJczpLe5wuan4k.hxDz1laRkBPpOcdOgYkv.wK', 1, 'james.harrison'),
-    (101, 'sofia.reyes',    '$2y$12$ijYVMFvrTW915U5a6H9oAe1BaAgDDnkiMxTD1O5luDwnLWaKFWysi', 1, 'sofia.reyes'),
-    (102, 'david.kim',      '$2y$12$y0OO0j0eanYZh7tZX61OdOd3Ax.FMF15kgcyiXEuWtdwFS0kA49tm', 1, 'david.kim'),
-    (103, 'rachel.nguyen',  '$2y$12$DJHYhWP.Y/pl4OWBRKCOOuEsJwbSuPQ6xWtgjaO3ak0CajnBUdffu', 1, 'rachel.nguyen'),
-    (104, 'carlos.mendez',  '$2y$12$x//cQ7uVV1QpGENhd3MQu.o/.EAfV6mVin2n1nj4/uv0YSgFFYSpW', 1, 'carlos.mendez'),
-    (105, 'linda.whitaker',    '$2y$12$8JnLYbEzToMoMYIQ1Lsm8ulVHXye46./se7QyURqhkS2MAswPxrAO', 1, 'linda.whitaker');
+    (100, 'james.harrison', @demo_password_hash, 1, 'james.harrison'),
+    (101, 'sofia.reyes',    @demo_password_hash, 1, 'sofia.reyes'),
+    (102, 'david.kim',      @demo_password_hash, 1, 'david.kim'),
+    (103, 'rachel.nguyen',  @demo_password_hash, 1, 'rachel.nguyen'),
+    (104, 'carlos.mendez',  @demo_password_hash, 1, 'carlos.mendez'),
+    (105, 'linda.whitaker',    @demo_password_hash, 1, 'linda.whitaker');
 
 
 -- =============================================================================
