@@ -7,7 +7,7 @@ Related planning:
 
 - [Architecture & Deployment Handoff](../../ARCHITECTURE.md) is the top-level system view — service topology, network segmentation, data flow sequences, env var inventory, and the K8s migration must / should / preserve summary.
 - [Implementation Setup Guide](implementation-setup-guide.md) explains repo-based deployment, required credentials, and first-run setup.
-- [Phase 2 Sprint Plan](phase-2-sprint-plan.md) tracks Phase 2 Sprint 7-13 (Sprints 9, 10, 11 were skipped — see the sprint plan file for the renumbering).
+- The Phase 2 sprint plan (Sprints 7-13; 9, 10 and 11 were skipped) and the tech-debt items referenced below (`TD-01` etc.) live in gitignored internal planning docs under `docs/internal/zcc/`, so they are not in the repo.
 
 ## Data Models
 
@@ -103,7 +103,15 @@ Relationships:
 | `zoom_account_id`   | `String(128, FK)`         | yes      | FK to `zoom_accounts.account_id`                      |
 | `openemr_type_id`   | `String(128)`             | yes      | OpenEMR appointment category/list option id           |
 | `openemr_type_name` | `String(256)`             | yes      | OpenEMR appointment category/list option display name |
+| `integration`       | `String(16)`              | yes      | `epic` (default) or `veradigm` — see below            |
 | `created_at`        | `DateTime(timezone=True)` | no       | Created timestamp (UTC)                               |
+
+`integration` decides which pipeline an appointment type feeds:
+
+- `epic` — the existing Zoom-meeting + clinical-note writeback pipeline. Only these rows form the allowlist in `filter_appointment_event`.
+- `veradigm` — surfaced only on the external Veradigm appointment page. `filter_appointment_event` hard-drops these appointments with reason `veradigm_excluded`, so they never create a `MeetingRecord` and never get a note writeback.
+
+The server default is `epic`, so rows created before the column existed keep their original behaviour.
 
 ### `meeting_records` (`MeetingRecord`)
 
@@ -151,6 +159,20 @@ Relationships:
 | `is_written_to_openemr` | `Boolean`                 | yes      | Write success marker                                          |
 | `is_completed_in_zoom`  | `Boolean`                 | yes      | Completion success marker                                     |
 | `error_message`         | `Text`                    | no       | Error details                                                 |
+
+### `veradigm_meetings` (`VeradigmMeeting`)
+
+| Column                     | Type                      | Required | Notes                                             |
+| -------------------------- | ------------------------- | -------- | ------------------------------------------------- |
+| `openemr_appointment_id`   | `String(128)`             | yes      | OpenEMR appointment id, primary key               |
+| `zoom_account_id`          | `String(128, FK)`         | yes      | FK to `zoom_accounts.account_id`                  |
+| `openemr_provider_user_id` | `String(128)`             | no       | OpenEMR provider (`users.id`) the meeting was minted for |
+| `zoom_meeting_id`          | `String(128)`             | yes      | Zoom meeting ID                                   |
+| `start_url`                | `String(1024)`            | no       | Host start URL                                    |
+| `join_url`                 | `String(1024)`            | no       | Patient join URL                                  |
+| `created_at`               | `DateTime(timezone=True)` | no       | Created timestamp (UTC)                           |
+
+Deliberately separate from `MeetingRecord`. The note-writeback pipeline and the appointment-status state machine both key off `MeetingRecord`, so keeping Veradigm meetings in their own table is what keeps them out of those flows. Rows are created on demand when a provider clicks Start/Join on the Veradigm page. Keying on the appointment id makes repeat clicks and reloads reuse the same meeting.
 
 ### `audit_log` (`AuditLog`)
 
@@ -254,6 +276,12 @@ JWT-protected lookup helpers:
 - `GET /zoom/zcc/users?zoom_account_id=...&search=...`
 
 All four require an active `ZoomAccount` for the supplied `zoom_account_id`. OpenEMR provider responses include `user_id`, the OpenEMR `users.id` value that should be stored on `UserMapping.openemr_user_id` for webhook matching, EHR Context appointment lookups, and CTI agent bootstrap matching.
+
+JWT-protected appointment-type filter configuration:
+
+- `POST /config/appointment-types` accepts an optional `integration` (`epic` by default, or `veradigm`). Any other value is rejected.
+- `GET /config/appointment-types?zoom_account_id=...&integration=...` returns each row's `integration`. Pass `integration` to get only that integration's rows. The admin UI uses this to render separate Epic and Veradigm sections.
+- `DELETE /config/appointment-types/<type_id>` removes a filter row.
 
 JWT-protected audit log endpoint:
 
@@ -367,7 +395,8 @@ Current bridge behavior:
 
 - Validates signature and minimal payload shape
 - For `appointment.set`:
-  - filters by `UserMapping.openemr_user_id` and appointment-type allowlist
+  - filters by `UserMapping.openemr_user_id` and the appointment-type allowlist (`integration='epic'` rows only)
+  - drops Veradigm-typed appointments with reason `veradigm_excluded`, even when the provider is mapped, so they never create a meeting
   - creates new meetings when no `MeetingRecord` exists
   - updates existing meetings when `MeetingRecord` exists and Zoom meeting is still present
   - recreates meetings when `MeetingRecord` exists but Zoom meeting was deleted
@@ -383,11 +412,11 @@ Current bridge behavior:
 
 Audit event taxonomy is canonical in the `write_audit_log()` docstring at `server/app/services/audit.py` — read that before adding or referencing event types. As of Sprint 7 cleanup, coverage spans appointment lifecycle, meeting lifecycle, clinical-note pipeline (async + manual fetch), encounter create/claim, and Zoom completion outcomes. Categories at a glance:
 
-- `appointment.*` — webhook receipt, drop reasons (`detail.reason` of `missing_provider_id`, `provider_unmapped`, `account_inactive`, `type_mismatch`), patient arrival, delete-no-record
+- `appointment.*` — webhook receipt, drop reasons (`detail.reason` of `missing_provider_id`, `provider_unmapped`, `account_inactive`, `veradigm_excluded`, `type_mismatch`), patient arrival, delete-no-record
 - `meeting.*` — create/update/recreate/delete success and failure, `meeting.started`, `meeting.cancelled` (appointment deleted but local row preserved because a `ClinicalNoteRecord` exists; `detail.preserved=True`, `detail.reason="clinical_note_present"`)
 - `openemr.url_writeback_*` — appointment URL writeback outcomes
 - `note.*` — receipt, async scheduling, content fetch (including `note.fetched_after_retry`, `note.content_empty`, `note.fetch_error`), record creation, write success/failure, drop/context-missing paths, async safety nets (`note.handler_error`, `note.async_job_error`), and manual fetch (`note.manual_fetch_requested`, `note.manual_fetch_failed` with `detail.reason`)
-- `encounter.*` — `encounter.created` (with `detail.trigger`), `encounter.create_failed`, `encounter.claimed` (manual-fallback match path, S7-01)
+- `encounter.*` — `encounter.created` (with `detail.trigger`), `encounter.create_failed`, `encounter.claimed` (manual-fallback match path, S7-01). The tracker-path stamp of a UI-created encounter (see Encounter resolution below) is logged, not audited.
 - `zoom.completion_*` — completion success, skipped (idempotent), error
 - `zoom.webhook_signature_failed` — Zoom HMAC mismatch
 - `jwks.fetched` — `/.well-known/jwks.json` endpoint hit; `detail.client_ip`, `detail.active_accounts`, `detail.keys_served`. Useful for diagnosing OpenEMR JWKS cache behavior (S7-08)
@@ -396,14 +425,15 @@ Audit event taxonomy is canonical in the `write_audit_log()` docstring at `serve
 - `zoom.token_refresh_failed` — `_fetch_zoom_token` failure; HTTPError carries `detail.status_code`, `detail.zoom_error`, `detail.body_snippet`; otherwise `detail.stage="network"` or `"fetch"`. Pairs with `zoom.credentials_validation_failed` on the registration path
 - `zoom.credentials_*` — registration-time validation outcomes (`validated` with `detail.scopes` / `validation_failed` with `detail.status_code`)
 - `zoom.webhook_account_mismatch` — payload account_id didn't match the URL path account_id on a per-account webhook (`/webhooks/zoom/<account_id>`)
-- `demo.*` — Hydrate Demo Data orchestrator and past-encounter seeder events (Sprint 13): `hydrate_started`, `hydrate_completed`, `hydrate_request_failed`, `hydrate_provider_skipped` (with `detail.reason`), `future_appointment_created`, `future_appointment_create_failed`, `future_meeting_created`, `future_meeting_backfilled`, `past_encounter_seeded`, `past_encounter_skipped` (with `detail.reason`), `past_encounter_failed` (with `detail.stage`). Full taxonomy + detail field shapes in `services/audit.py`.
+- `demo.*` — Hydrate Demo Data orchestrator and past-encounter seeder events (Sprint 13): `hydrate_started`, `hydrate_completed`, `hydrate_request_failed`, `hydrate_provider_skipped` (with `detail.reason`), `future_appointment_created`, `future_appointment_create_failed`, `future_meeting_created`, `future_meeting_backfilled`, `past_encounter_seeded`, `past_encounter_skipped` (with `detail.reason`), `past_encounter_failed` (with `detail.stage`), `veradigm_appointment_created`. Full taxonomy + detail field shapes in `services/audit.py`.
+- `veradigm.*` — on-demand Veradigm meeting minting: `veradigm.meeting_created` and `veradigm.meeting_create_failed` (emitted from `services/veradigm/meeting.py`; not yet listed in the `write_audit_log()` docstring).
 - `epic_zcc.*` — Epic-ZCC CTI auth, PatientLookUp, ReceiveCommunication3, screen-pop dispatch, and outbound initiate-call events. Full taxonomy + detail field shapes in `services/audit.py`.
 
 `note.written` and `note.write_failed` include `openemr_encounter_number` and `detail.content_blank`; manual-fetch flows carry `detail.trigger=manual_fetch`.
 
 ## Zoom Webhook Contract
 
-Zoom sends signed webhook payloads to `POST /webhooks/zoom`.
+Zoom sends signed webhook payloads to the per-account URL `POST /webhooks/zoom/<account_id>`. The path `account_id` is the only way to pick the right `webhook_secret` during CRC URL validation, because that payload carries no account id. Every other event cross-checks `payload.account_id` against the path. A mismatch is audited as `zoom.webhook_account_mismatch` and returns 400.
 
 Current supported Zoom events:
 
@@ -411,11 +441,19 @@ Current supported Zoom events:
 - `clinical_notes.note_created` records note receipt and schedules an immediate async fetch (delay=0). If Zoom serves empty content on the first read, the fetcher retries up to 3 times with 15s between attempts (handles a historical Zoom bug that has since been resolved but the retry stays in place as a safety net). Writes to OpenEMR using `AccountConfig.note_writeback_mode`.
 - `meeting.started` marks the `MeetingRecord` as `started`, stamps `meeting_started_at`, and helps EHR Context resolve shared Zoom user mappings. Also flips the OpenEMR appointment to In Exam Room (`<`).
 - `meeting.ended` flips the OpenEMR appointment to Checked Out (`>`).
-- `meeting.participant_jbh_waiting` is the patient-arrived signal — fires when a participant clicks the join URL before the host starts the meeting. Updates the OpenEMR appointment status to Arrived (`@`) and attempts encounter creation. `meeting.participant_joined_waiting_room` is also handled by the dispatcher as a defensive fallback. Slated for cleanup after more demo testing.
+- `meeting.participant_jbh_waiting` is the patient-arrived signal — fires when a participant clicks the join URL before the host starts the meeting. Updates the OpenEMR appointment status to Arrived (`@`) and attempts encounter creation. `meeting.participant_joined_waiting_room` stays in the dispatcher as a defensive fallback only. Under our settings it fires only after the host has joined, so it is not the arrival signal.
+
+Encounter resolution (`find_encounter_for_appointment` / `ensure_encounter_for_appointment`) tries three sources in order:
+
+1. `patient_tracker.encounter`, the canonical pointer the Flow Board reads
+2. `form_encounter.external_id = 'zoom_eid_{eid}'`
+3. the guarded manual fallback for a UI-created encounter on the same date
+
+When the tracker path adopts an encounter with an empty `external_id`, it stamps `zoom_eid_{eid}` on it via `_claim_encounter()`. That is the normal case for an encounter created through OpenEMR's UI. Every downstream Zoom-link check reads that marker: `complete_zoom_note` refuses with `not_zoom_encounter` without it, and `forms.php` hides the Retrieve Zoom Note button. Non-empty values are never overwritten, which protects another appointment's `zoom_eid_*` and the seeded `zpanel_h*` ids.
 
 Manual note endpoints under `/zoom/encounter/<encounter_number>/...` are OpenEMR-signed, JWT-exempt routes:
 
-- `fetch_zoom_note` resolves a `note_id` via `MeetingRecord.clinical_note.zoom_note_id`. When multiple `ClinicalNoteRecord` rows exist for one meeting (e.g. a failed/empty note followed by a real one), the relationship returns the most-recently-received note (`order_by="ClinicalNoteRecord.received_at.desc()"`). Form dedup is encounter-scoped, so repeated retrieves on the same encounter update the existing SOAP + Clinical Notes forms in place. **Limitation:** recurring Zoom meetings that share a `zoom_meeting_id` across multiple appointments are not yet supported — the schema forces 1 MeetingRecord per Zoom meeting. Tracked as TD-01 in `phase-2-sprint-plan.md`.
+- `fetch_zoom_note` resolves a `note_id` via `MeetingRecord.clinical_note.zoom_note_id`. When multiple `ClinicalNoteRecord` rows exist for one meeting (e.g. a failed/empty note followed by a real one), the relationship returns the most-recently-received note (`order_by="ClinicalNoteRecord.received_at.desc()"`). Form dedup is encounter-scoped, so repeated retrieves on the same encounter update the existing SOAP + Clinical Notes forms in place. **Limitation:** recurring Zoom meetings that share a `zoom_meeting_id` across multiple appointments are not yet supported — the schema forces 1 MeetingRecord per Zoom meeting. Tracked as TD-01.
 - `complete_zoom_note` marks the stored Zoom note complete; the route is idempotent and returns 200 for valid skip/error outcomes so OpenEMR UI actions are not blocked
 
 ## Epic-ZCC CTI API Contract
@@ -461,6 +499,81 @@ Operational notes:
 - Outbound click-to-dial does not preload any cache. After ZCC accepts the initiate-call request it echoes an RC3 with `ContactType=Outgoing`, which Zoomly turns into an `outbound_call` SSE event → a small "Calling…" confirmation modal for the dialing agent (no chart navigation).
 - Gunicorn currently runs one worker, so the process-local cache is consistent inside one Flask process. A future multi-worker or multi-replica deployment would need a shared cache or a different screen-pop correlation strategy.
 
+## Veradigm Telehealth API Contract
+
+A deliberately lean integration, in contrast to the embedded Epic path. It is read-only against OpenEMR: no writeback, no CTI, no note pipeline, no Flow Board changes. The blueprint is always registered (no feature flag) under `/veradigm`.
+
+### Auth: two contexts
+
+The blueprint's `before_request` guard calls `resolve_context()` (`blueprints/veradigm/veradigm_auth.py`) on every route except the three that authenticate themselves (`launch`, `ehr-login`, `nav-bootstrap`). The context is chosen like this:
+
+| Request carries                                         | Context | Scope                                               |
+| ------------------------------------------------------- | ------- | --------------------------------------------------- |
+| No `Authorization: Bearer` header + valid `veradigm_session` cookie | `ehr`   | Launching provider's account; page defaults to that provider |
+| Valid admin JWT (bearer header or `admin_token` cookie) | `admin` | Account named by `zoom_account_id`; all providers   |
+| Neither                                                 | —       | `401 {"error": "unauthorized"}`                     |
+
+The bearer-header check comes first for a reason. The admin console and the EHR page share the Flask origin, so a browser logged into the admin console also sends `admin_token` on the EHR page. The admin axios client always sends a bearer header and the EHR page never does, so the header is what tells the two apart.
+
+`veradigm_session` is an HS256 JWT signed with `SECRET_KEY` (`ctx="veradigm"`, `provider_id`, `account_id`). It lives for 1 hour and is set `httponly`, `secure`, `samesite=Lax`.
+
+### Endpoints
+
+`GET /veradigm/launch?u=<openemr_user_id>&ts=<unix>&sig=<hex>`
+
+- `sig` = `hex(hmac_sha256("{u}:{ts}", OPENEMR_FLASK_SECRET))`, built by `veradigm_nav_button.php`
+- `ts` must be no more than 300 s old (60 s of clock-skew tolerance)
+- `u` must have an active provider-role `UserMapping`
+- Success sets `veradigm_session` and returns 302 to `/healthcare/veradigm/appointments`. Any failure returns 302 to `OPENEMR_PUBLIC_URL`, the EHR login.
+
+`GET /veradigm/ehr-login` is a public 302 back to `OPENEMR_PUBLIC_URL`. The SPA sends users here on a 401.
+
+`GET /veradigm/appointments[?zoom_account_id=...]` (dual auth; admin context requires `zoom_account_id`, otherwise 400; unknown or inactive account returns 404)
+
+Returns the page payload for every Veradigm-mapped provider across last, this and next week. Only appointments whose type is an `integration='veradigm'` filter are included.
+
+```json
+{
+  "today": "2026-12-14",
+  "default_provider_id": "12",
+  "providers": [{ "id": "12", "name": "Dr. Example" }],
+  "appointments": [
+    {
+      "appointment_id": "512",
+      "patient_id": "130",
+      "patient_name": "Jane Doe",
+      "provider_id": "12",
+      "provider_name": "Dr. Example",
+      "appointment_type": "Veradigm Telehealth Visit",
+      "start_time": "2026-12-15T11:00:00",
+      "end_time": "2026-12-15T11:30:00",
+      "status": "-",
+      "has_meeting": false,
+      "start_url": null,
+      "join_url": null
+    }
+  ]
+}
+```
+
+`default_provider_id` is the launching provider in EHR context and `null` in admin context.
+
+`POST /veradigm/appointments/<eid>/meeting` (dual auth; admin context takes `zoom_account_id` as a query or body field)
+
+Returns the existing `VeradigmMeeting` for the appointment, or creates one with `create_zoom_meeting()`. It never calls `create_meeting_for_appointment()` and never touches `MeetingRecord` or `pc_website`.
+
+- `200 {"meeting_id", "start_url", "join_url", "reused"}`
+- Errors (`{"error": "<reason>"}`): `appointment_not_found` 404, `not_veradigm_appointment` 400, `provider_not_mapped` 409, `zoom_create_failed` 502, `account_not_found` 404
+
+`POST /veradigm/nav-bootstrap` (OpenEMR HMAC body-signed, `X-Zoomly-Signature`)
+
+- Body: `{"openemr_user_id": "12"}`; missing → 400
+- Returns `{"is_provider": bool, "provider_id": str | null, "account_id": str | null}` from the active provider-role `UserMapping`
+
+### Hydration
+
+`POST /config/demo/hydrate` also creates **2 Veradigm-typed appointments per mapped provider**: one at 11:00 on each of the next two weekdays, with no Zoom meeting. They go in the `Zoomly Veradigm Clinic` facility, which is looked up by name (id 5 in the seed); if it isn't found, the provider's own facility is used. It is idempotent per (date, 11:00) slot. The summary reports them as `veradigm_appointments_created`, and each one is audited as `demo.veradigm_appointment_created`. The seed does not create Veradigm appointments.
+
 ## OpenEMR Patch Module (PHP)
 
 Patch files under `openemr/patches/zoom_appointment_listener` currently wire two events:
@@ -471,15 +584,27 @@ Patch files under `openemr/patches/zoom_appointment_listener` currently wire two
 Patch files under `openemr/patches/clinical_note_fetcher` provide OpenEMR encounter-page proxies:
 
 - `fetch_zoom_note.php` signs and forwards "Retrieve Zoom Note" requests to Flask
-- `complete_zoom_note.php` signs and forwards Zoom note completion requests; the JavaScript trigger in `forms.php` is currently present but commented out
-- `forms.php` contains the encounter-page "Retrieve Zoom Note" button integration
+- `complete_zoom_note.php` signs and forwards Zoom note completion requests. It uses session auth only, with no `clinical:notes:write` ACL check: it fires after a successful eSign, which already required write permission.
+- `forms.php` contains the encounter-page "Retrieve Zoom Note" button. The button renders only when the encounter is Zoom-linked (`external_id LIKE 'zoom_eid_%'`) and not yet eSign-locked. The page also has the live `notifyZoomNoteComplete()` trigger, which calls `complete_zoom_note.php` (via `window.location.origin`, to avoid a 301) after a SOAP form, Clinical Notes form or the encounter is eSigned and locked.
 
 Patch files under `openemr/patches/epic_cti` provide the OpenEMR-side Epic-ZCC screen-pop shell:
 
 - `cti_panel.php` renders the optional callbar iframe when `ZOOMLY_EPIC_ZCC_CLIENT_URL` is configured and stream URLs are present
 - `cti_subscriber_inject.php` calls `/zoomly/epic-zcc/screenpop/bootstrap`, injects account/user-scoped SSE stream URLs for the logged-in OpenEMR user, and sets `$_SESSION['zoomly_is_zcc_agent']` from the result
-- `cti_subscriber.js` listens for `navigate` events and opens the patient chart or patient finder when stream URLs exist
+- `cti_subscriber.js` listens for `navigate` events and opens the patient chart, patient picker, patient finder, or Address Book entry (`target="address_book"`), and shows the "Calling…" modal for `outbound_call` events
 - `cti_phone_inject.js` centralizes OpenEMR phone-link click-to-call behavior and suppresses demo seed phone numbers ending in `555-####`
+
+Patch files under `openemr/patches/veradigm` add the Veradigm nav icon (no writeback):
+
+- `veradigm_nav_inject.php` runs in `main.php`'s `<head>`. It calls `/veradigm/nav-bootstrap` via `ZoomBridge.php` and sets `$_SESSION['zoomly_is_provider']`.
+- `veradigm_nav_button.php` renders the top-right "V" icon. The icon shows only when the session is provider-mapped **and** the user hasn't turned it off on Demo Preferences: `zhr_show_veradigm`, where no row means show and only `'0'` hides it. The key is written as a literal so the patch still works if the ZHR Prefs module is disabled; a test keeps it in sync with `PreferenceCatalog::SHOW_VERADIGM`. The icon links to `ZOOMLY_BRIDGE_PUBLIC_URL/veradigm/launch` with a signed `u`/`ts`/`sig`. It needs `ZOOMLY_BRIDGE_PUBLIC_URL` and `OPENEMR_FLASK_SECRET` in the OpenEMR container and renders nothing if either is missing.
+
+`openemr/patches/oe-module-zhr-prefs` is a full OpenEMR module (namespace `Zoomly\ZhrPrefs\`), not a file override. It provides per-user UI skins (stock / Epic-style) and the Demo Preferences page:
+
+- The image bakes it in, and the `zoom-module-init` container registers and activates it with a guarded `INSERT` into `modules`, so there is no Modules Manager step. In dev the override bind-mounts the whole module **directory**. A single-file mount binds an inode and breaks on `git checkout`.
+- Skins are data, not code: `public/skins/<id>/skin.json` + CSS/JS. Every rule is scoped under `html[data-zhr-skin="<id>"]`, so the stock skin renders exactly like upstream.
+- Preferences are stored in OpenEMR's `user_settings`, with `setting_user = 0` as the install default, so the module adds no table. Resolution order: the user's own choice, then the install default, then stock.
+- `public/snapshot.php` returns read-only patient snapshot JSON for the Epic Schedule panel and storyboard rail. Its ACL mirrors `demographics.php`, and blocks the caller may not see are omitted, not returned empty.
 
 Current listener behavior highlights:
 
@@ -532,6 +657,8 @@ Current migration chain:
 - `c4ce55279557_add_epic_zcc_bearer_token_cache_to_zoom_`
 - `fadc607b7921_rename_provider_mappings_to_user_`
 - `e1f2a3b4c5d6_drop_epic_zcc_client_id_from_zoom_accounts`
+- `f1a2b3c4d5e6_add_integration_to_appointment_type_filters`
+- `a1b2c3d4e5f7_add_veradigm_meetings`
 
 The current schema migration uses natural string primary keys for the core integration relationships:
 
@@ -549,6 +676,7 @@ Recent config/auth migrations:
 - add `account_configs.note_writeback_mode` with default `both`
 - add provider facility/timezone fields, then rename `provider_mappings` to `user_mappings`
 - add Epic-ZCC account config fields, persisted bearer-token cache fields, and drop the retired `zoom_accounts.epic_zcc_client_id` column in favor of the global `EPIC_ZCC_CLIENT_ID` config value plus per-account `epic_kid`
+- add `appointment_type_filters.integration` (`server_default='epic'`, so existing rows stay on the Epic pipeline), then the isolated `veradigm_meetings` table for the Veradigm demo
 
 ## Test Coverage Pointers
 
@@ -579,6 +707,12 @@ Primary files for this integration slice:
 - `server/tests/test_blueprint_epic_practitioner.py`
 - `server/tests/test_blueprint_epic_screenpop.py`
 - `server/tests/test_blueprint_epic_token.py`
+- `server/tests/test_epic_oauth_reuse.py`
+- `server/tests/test_blueprint_veradigm.py`
+- `server/tests/test_services_encounter.py`
+- `server/tests/test_services_hydrate.py`
+- `server/tests/test_services_past_encounter.py`
+- `server/tests/test_zhr_prefs_module.py`
 - `server/tests/test_jwks.py`
 - `server/tests/test_jwt_assertion.py`
 - `server/tests/test_routes.py`

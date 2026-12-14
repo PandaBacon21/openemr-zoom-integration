@@ -90,7 +90,7 @@ Key shapes to internalize:
 | ------------------ | ------------------------------------------------------------------------------------- | ----------- | ----------- | ---------------- | -------------------- | --------------------------------------------------------------------------------------------- |
 | `mariadb`          | `mariadb:11.4`                                                                        | yes         | none        | `unless-stopped` | `emr_net`            | OpenEMR's relational store                                                                    |
 | `openemr`          | `zoomly-openemr:local` (built from `openemr/Dockerfile` `FROM openemr/openemr:8.0.0`) | yes         | `8300:80`   | `unless-stopped` | `emr_net`            | EHR application (PHP + Apache); patches + branding baked into the image                       |
-| `zoom-module-init` | `alpine:latest`                                                                       | no (exits)  | none        | `no`             | `emr_net`            | One-shot — inserts the ZoomAppointmentListener row into the `modules` MariaDB table           |
+| `zoom-module-init` | `alpine:latest`                                                                       | no (exits)  | none        | `no`             | `emr_net`            | One-shot — registers the ZoomAppointmentListener and ZHR Prefs rows in the `modules` table    |
 | `postgres`         | `postgres:16`                                                                         | yes         | none        | `unless-stopped` | `app_net`            | Zoomly app DB (accounts, meetings, notes, audit log)                                          |
 | `dbgate`           | `dbgate/dbgate`                                                                       | yes         | none        | `unless-stopped` | `app_net`, `emr_net` | **Non-prod only** (compose profile `non-prod`). Web DB browser, reverse-proxied through Flask |
 | `zoom-bridge`      | built from `server/Dockerfile`                                                        | yes         | `5000:5000` | `unless-stopped` | `emr_net`, `app_net` | Flask integration server + React static assets + APScheduler                                  |
@@ -461,12 +461,19 @@ without rebuilding images:
 | `./server/config.py`                                 | `zoom-bridge:/app/config.py`   | Flask config live mount                             |
 | individual `openemr/patches/*` files and directories | `openemr:/var/www/...`         | Shadow baked PHP patches for page-refresh iteration |
 
+The ZHR Prefs module (`openemr/patches/oe-module-zhr-prefs`) is mounted as a
+whole **directory** into `interface/modules/custom_modules/`. Single-file bind
+mounts bind an inode, so a `git checkout` that replaces the file leaves the
+container serving the old one.
+
 The full set of PHP files baked into the OpenEMR image is enumerated in
 `openemr/Dockerfile`. Notable patches: `AuthorizationController.php` (DELETE
 column-name fix), `RsaSha384Signer.php` (multi-client JWT kid lookup),
 the four `zoom_appointment_listener` module files,`clinical_note_fetcher/`,
 `epic_cti/`, the demographics-only patient dashboard CTI link patch, Flow Board patches,
-and `library/zoomly/ZoomBridge.php` (shared HMAC signing helper).
+`veradigm/` (nav icon), the `oe-module-zhr-prefs/` module (copied recursively,
+because its `public/skins/` tree grows with each skin), and
+`library/zoomly/ZoomBridge.php` (shared HMAC signing helper).
 
 ### 7c. K8s notes on persistence
 
@@ -628,7 +635,7 @@ OpenEMR doesn't ship the integration hooks Zoomly needs, so the custom image
 override (`docker-compose.override.yml`, auto-loaded by `start-dev.sh`)
 re-introduces the bind mounts so day-to-day iteration doesn't pay the rebuild
 cost. `start-dev.sh --baked` opts out of the override to verify the baked
-image. See §7b. Two things worth knowing:
+image. See §7b. Things worth knowing:
 
 1. **One patch is for an actual upstream bug** that hasn't been merged
    yet: `RsaSha384Signer.php` (multi-client JWT kid lookup).
@@ -649,12 +656,25 @@ image. See §7b. Two things worth knowing:
    top-right nav icon (styled like the CTI phone icon, "V" glyph). A
    `nav_inject` bootstrap calls `/veradigm/nav-bootstrap` (HMAC-signed) and sets
    `$_SESSION['zoomly_is_provider']` only for users with an active provider-role
-   `UserMapping`; the `nav_button` renders the icon for those sessions and links
+   `UserMapping`; the `nav_button` renders the icon for those sessions (unless
+   the user has switched it off with the `zhr_show_veradigm` Demo Preference) and links
    (browser-facing, cross-origin) to `ZOOMLY_BRIDGE_PUBLIC_URL` `/veradigm/launch`,
    which sets the `veradigm_session` cookie and redirects to the external
    appointment page. Unlike the Epic path, Veradigm adds **no** OpenEMR writeback
    patch — the existing calendar Zoom-icon/writeback stays off Veradigm
    appointments because it keys on `pc_website`, which Veradigm never writes.
+
+5. **The skin framework is a module, not an override.**
+   `openemr/patches/oe-module-zhr-prefs` is a self-contained OpenEMR module
+   (PSR-4 `Zoomly\ZhrPrefs\`). It lets each user switch the whole UI between
+   stock and an Epic-style skin, and adds a Demo Preferences page to the user
+   menu. It hooks OpenEMR's own events (`StyleFilterEvent` / `ScriptFilterEvent`
+   for assets, `MenuEvent` and `RenderEvent` for menu entries) rather than
+   replacing PHP files, so it adds no upgrade-conflict surface. Skins are data:
+   `public/skins/<id>/skin.json` + CSS/JS, scoped under
+   `html[data-zhr-skin="<id>"]` so stock renders exactly like upstream.
+   Preferences are stored in OpenEMR's existing `user_settings` table, so the
+   module adds no schema. `zoom-module-init` registers the module (§12).
 
 ---
 
@@ -679,8 +699,10 @@ variables persist across file boundaries:
 ./seed_data/reset.sh && ./seed_data/seed.sh
 ```
 
-Produces a fixed dataset: 4 facilities, 18 patient-panel providers, 4 nurses,
-4 medical assistants, 108 patients (PIDs 100-207), 292 weekday appointments,
+Produces a fixed dataset: 5 facilities (4 regional + the Zoomly Veradigm
+Clinic, id 5), 18 patient-panel providers, 4 nurses, 4 medical assistants,
+6 Front Office contact-center agents (ids 40-45, for ZCC/CTI demos; no
+calendar or patient panel), 108 patients (PIDs 100-207), 292 weekday appointments,
 regional pharmacies/payers, complete patient contact/insurance fields,
 provider+nurse care teams, and persona-driven clinical data. The operation is
 idempotent — running it twice produces the same state.
@@ -704,8 +726,8 @@ mini); every other service is sub-minute.
 2. **After `mariadb` healthy:** `openemr` starts and dominates wall-clock
    time during its first-boot DB schema initialization.
 3. **After `openemr` healthy:** the one-shot `zoom-module-init` container
-   fires (registers the appointment listener row in the `modules` table) and
-   exits. Branding is no longer an init step — the custom OpenEMR image bakes
+   fires and exits. It registers and activates two rows in the `modules`
+   table: the appointment listener and the ZHR Prefs skin module. Branding is no longer an init step — the custom OpenEMR image bakes
    the logos in at build time.
 4. **After `openemr` started + `postgres` healthy:** `zoom-bridge` starts.
    Note that `zoom-bridge` waits on `service_started` for openemr, not
@@ -820,8 +842,8 @@ matter how the migration is structured.
   Compose networks (§4). Load-bearing — Postgres holds the
   `ENCRYPTION_KEY`-derived ciphertexts for stored Zoom credentials and OAuth
   tokens.
-- **`zoom-module-init` → K8s init container or Job.** Idempotent
-  (`SELECT … WHERE NOT EXISTS` guard); safe to re-run. Branding no longer
+- **`zoom-module-init` → K8s init container or Job.** Idempotent (each of
+  its two module `INSERT`s uses a `SELECT … WHERE NOT EXISTS` guard); safe to re-run. Branding no longer
   needs an init step — the image carries it.
 - **DbGate compose profile → Helm/Kustomize value.** Today the non-prod
   profile gates whether the DbGate container starts; in K8s this becomes a

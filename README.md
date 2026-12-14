@@ -53,10 +53,12 @@ Current implemented areas:
 - See [docs/internal/integration-reference.md](docs/internal/integration-reference.md) for:
   - current data model field contracts
   - webhook payload/signature contract
+  - Epic-ZCC CTI and Veradigm API contracts
+  - OpenEMR patch and module notes (including the ZHR skin module)
   - OpenEMR appointment status code mapping notes
   - migration and test coverage pointers
-- See [docs/internal/implementation-setup-guide.md](docs/internal/implementation-setup-guide.md) for the repo-based deployment/setup checklist and credential reference.
-- See [docs/internal/phase-2-sprint-plan.md](docs/internal/phase-2-sprint-plan.md) for the Phase 2 Sprint 7-13 plan with implementation status per story.
+- See [docs/internal/implementation-setup-guide.md](docs/internal/implementation-setup-guide.md) for the repo-based deployment/setup checklist, credential reference, and Epic-ZCC / Veradigm setup steps.
+- Sprint plans and design handoffs are internal working docs and are not committed.
 
 ## Usage
 
@@ -165,7 +167,7 @@ Without seed data, OpenEMR has no providers, patients, or appointments — most 
 
 Loads 7 ordered SQL files into a single MariaDB session (idempotent — re-runs produce the same state). See [docs/internal/implementation-setup-guide.md](docs/internal/implementation-setup-guide.md) §"Optional: seed OpenEMR demo data" for details.
 
-Current seed shape: 4 facilities, 18 patient-panel providers, 108 patients (PIDs 100-207), 292 weekday appointments, regional pharmacies/payers, complete patient contact/insurance fields, and provider+nurse care teams.
+Current seed shape: 5 facilities (4 regional + the Zoomly Veradigm Clinic), 18 patient-panel providers, 4 nurses, 4 medical assistants, 6 Front Office contact-center agents (for ZCC/CTI demos), 108 patients (PIDs 100-207), 292 weekday appointments, regional pharmacies/payers, complete patient contact/insurance fields, and provider+nurse care teams. Zoom-linked and Veradigm appointments are not seeded; **Hydrate Demo Data** on the account config page creates them for mapped providers.
 
 ### 5. (Optional) Choose a UI skin
 
