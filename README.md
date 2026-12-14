@@ -97,6 +97,7 @@ Set required values. The most load-bearing ones:
 - `OPENEMR_DB_USER`, `OPENEMR_DB_PASS`, `OPENEMR_DB_NAME` (= `openemr`)
 - `OPENEMR_DB_HOST` (= `mariadb`), `OPENEMR_DB_PORT` (= `3306`)
 - `OPENEMR_ADMIN_USER`, `OPENEMR_ADMIN_PASS` — initial OpenEMR admin login
+- `DEMO_USER_PASSWORD` — login password for every seeded staff user and patient-portal account. `seed.sh` hashes it at seed time, so it never appears in the repo. Change it, then re-run `reset.sh && seed.sh` to apply.
 
 **Zoomly Postgres**
 - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`
